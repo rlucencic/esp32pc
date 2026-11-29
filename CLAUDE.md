@@ -28,7 +28,8 @@ shared with the other projects: after another one, a full `flash`.
 
 - Console (`../esp32emu/tools/emu_console.py`): the runtime's commands, and
   `k <hex>` tap a key (scan code set 1, `E0xx` extended), `K <hex> <0|1>`,
-  `T <text>` type (`\n` Enter). Touches (`t x y [ms]`, the board's
+  `T <text>` type (`\n` Enter; after what's still being typed, a key a
+  frame while fewer than 8 wait in the BIOS's buffer). Touches (`t x y [ms]`, the board's
   pixels): Start/Restart `t 850 532` (MaTouch), `t 1065 637` (Tab5); the
   setup screen from a running machine: the top-right corner held, `t 1015
   10 2600` / `t 1270 10 2600`. Paths given to `screenshot`/`lcd` must be

@@ -85,8 +85,12 @@ int pc_audio_render(int16_t *dst, int frames);
 
 /* ---- Keyboard (any task): scan code set 1, an extended key 0xE0xx ---- */
 void pc_key(uint16_t code, bool down);
-/* Type text ('\n' is Enter) on the keyboard */
+/* Type text ('\n' is Enter) on the keyboard, after what's still being
+ * typed (1024 characters waiting at most: the rest left out)
+ */
 void pc_type(const char *text);
+/* Whether a key of typed text is still to come */
+bool pc_typing(void);
 /* The mouse on COM1 (any task): movement in mickeys (right, down), buttons
  * bit 0 left, bit 1 right
  */

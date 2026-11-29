@@ -24,10 +24,12 @@ static int s_out_head, s_out_count;
 static uint16_t s_repeat;
 static uint32_t s_repeat_frames;
 
-/* Text being typed */
-static char s_text[256];
-static volatile int s_text_len;
-static int s_text_pos;
+/* Text being typed: pc_type() adds at s_text_in, the emulation types from
+ * s_text_out (counts that run on)
+ */
+#define TEXT_MAX    1024            /* power of two */
+static char s_text[TEXT_MAX];
+static uint32_t s_text_in, s_text_out;
 
 void pc_key(uint16_t code, bool down)
 {
@@ -37,16 +39,31 @@ void pc_key(uint16_t code, bool down)
 
 void pc_type(const char *text)
 {
-    if (s_text_len) {
-        return;                     /* still typing the last */
+    uint32_t in = s_text_in;
+    for (; *text && in - __atomic_load_n(&s_text_out, __ATOMIC_ACQUIRE) < TEXT_MAX; text++) {
+        s_text[in++ % TEXT_MAX] = *text;
     }
-    size_t n = strlen(text);
-    if (n >= sizeof(s_text)) {
-        n = sizeof(s_text) - 1;
+    __atomic_store_n(&s_text_in, in, __ATOMIC_RELEASE);
+}
+
+bool pc_typing(void)
+{
+    return __atomic_load_n(&s_text_in, __ATOMIC_ACQUIRE) != __atomic_load_n(&s_text_out, __ATOMIC_ACQUIRE);
+}
+
+/* The keys waiting in the BIOS's buffer (its head and tail at 40:1A and
+ * 40:1C, its bounds at 40:80 and 40:82, or 1E-3E where those are 0)
+ */
+static int bios_keys_waiting(void)
+{
+    const uint8_t *bda = pc.ram + 0x400;
+    int head = bda[0x1A] | bda[0x1B] << 8, tail = bda[0x1C] | bda[0x1D] << 8;
+    int start = bda[0x80] | bda[0x81] << 8, end = bda[0x82] | bda[0x83] << 8;
+    if (start == 0 || end <= start) {
+        start = 0x1E;
+        end = 0x3E;
     }
-    memcpy(s_text, text, n);
-    s_text_pos = 0;
-    __atomic_store_n(&s_text_len, (int)n, __ATOMIC_RELEASE);
+    return ((tail - head + end - start) % (end - start)) / 2;
 }
 
 static void out(uint8_t b)
@@ -138,10 +155,14 @@ void keyboard_frame(void)
         s_repeat_frames = (uint32_t)hz / 2 - (uint32_t)(hz * 2 / 23);
     }
 
-    /* Text, a character a frame while nothing else waits */
-    int len = __atomic_load_n(&s_text_len, __ATOMIC_ACQUIRE);
-    if (len && s_out_count == 0) {
-        uint16_t k = ascii_key(s_text[s_text_pos]);
+    /* Text, a character a frame while nothing else waits and the BIOS's
+     * buffer (15 keys) has room: what DOS or a program doesn't read while
+     * it's busy waits there (a program with its own keyboard handler
+     * leaves it empty)
+     */
+    if (s_text_out != __atomic_load_n(&s_text_in, __ATOMIC_ACQUIRE) && s_out_count == 0
+        && bios_keys_waiting() < 8) {
+        uint16_t k = ascii_key(s_text[s_text_out % TEXT_MAX]);
         if (k & 0x100) {
             send(0x2A, true);
         }
@@ -152,8 +173,6 @@ void keyboard_frame(void)
         if (k & 0x100) {
             send(0x2A, false);
         }
-        if (++s_text_pos >= len) {
-            __atomic_store_n(&s_text_len, 0, __ATOMIC_RELEASE);
-        }
+        __atomic_store_n(&s_text_out, s_text_out + 1, __ATOMIC_RELEASE);
     }
 }
