@@ -172,3 +172,9 @@ bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb, char holder[9]);
  * driver whose table isn't XMS 3.0's). Any task: it only reads memory
  */
 bool pc_xms_memory(uint32_t *free_kb, uint32_t *used_kb);
+/* Windows 3.0's own memory while it runs in Standard Mode (its DOS extender
+ * DOSX holding the rest of DOS's memory): free (and discardable, as its
+ * About box counts it) and in all, KB, from KRNL286's global heap; false
+ * when Windows isn't running or its heap can't be read just then. Any task
+ */
+bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb);

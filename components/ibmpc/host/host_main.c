@@ -8,6 +8,7 @@
  *   PC_FLOPPY_A, PC_FLOPPY_B, PC_HD, PC_HD2   disk images (A:, B:, C:, D:; a hard
  *                                  disk can be a folder, read only)
  *   PC_DUMP_HD=<file>              write C:'s sectors to the file and stop (a folder's)
+ *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end
  *   PC_VIDEO=cga|herc|ega|vga   PC_CPU=8088|8086   PC_RAM=<KB>
  *   PC_BIOS=<rom file>             a real BIOS instead of the built-in one
  *   PC_MACHINE=at (an 80286 at PC_MHZ, default 6, with PC_EXT KB extended)
@@ -331,6 +332,16 @@ int main(int argc, char **argv)
         }
     }
     write_ppm(out);
+    if ((e = getenv("PC_DUMP_RAM"))) {
+        FILE *f = fopen(e, "wb");
+        size_t n = PC_RAM_BYTES(s_cfg.board == PC_AT ? s_cfg.ext_kb : 0);
+        if (f == NULL || fwrite(ram, 1, n, f) != n) {
+            fprintf(stderr, "%s: can't write the memory\n", e);
+        }
+        if (f) {
+            fclose(f);
+        }
+    }
     if (wav) {
         uint32_t bytes = wav_frames * 4, rate = PC_AUDIO_HZ;
         uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
@@ -369,6 +380,10 @@ int main(int argc, char **argv)
         if (pc_dos_memory(&free_kb, &largest_kb, holder)) {
             printf("DOS: %u KB free, the largest block %u KB%s%s\n", (unsigned)free_kb, (unsigned)largest_kb,
                    holder[0] ? ", the rest held by " : "", holder);
+        }
+        uint32_t win_total_kb;
+        if (pc_windows_memory(&free_kb, &win_total_kb)) {
+            printf("Windows: %u KB free of %u KB\n", (unsigned)free_kb, (unsigned)win_total_kb);
         }
         uint32_t xms_used_kb;
         if (pc_xms_memory(&free_kb, &xms_used_kb)) {

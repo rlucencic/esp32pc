@@ -162,7 +162,9 @@ x86 core.
   floppies and hard disks.
 - **The web page** shows DOS's free memory with a bar, as the other
   emulators show their systems' (and which program holds the rest), and the
-  free extended memory as the XMS driver (HIMEM) hands it out.
+  free extended memory as the XMS driver (HIMEM) hands it out. While
+  Windows 3.0 runs in Standard Mode it says so, and shows Windows' own free
+  memory, read from its heap (within a few KB of its About box).
 - **The debugger**: breakpoints, stepping, registers, memory and the
   disassembly from VS Code over WiFi (esp32emu's debugger and its
   extension).

@@ -418,12 +418,14 @@ static bool shell_transient(const uint8_t *m, uint32_t seg, uint32_t owner)
 }
 
 static uint32_t s_top_owner;           /* the last block's, when a program holds it */
+static uint32_t s_top_block;           /* ... and where that block is (its MCB's segment) */
 
 static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
 {
     const uint32_t top = (uint32_t)pc.cfg.conv_kb * 64;
     uint32_t free_p_sum = 0, largest = 0;
     s_top_owner = 0;
+    s_top_block = 0;
     for (int n = 0; n < 2000 && seg < top; n++) {
         const uint8_t *m = pc.ram + seg * 16;
         if (m[0] != 'M' && m[0] != 'Z') {
@@ -434,6 +436,7 @@ static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
         bool held = !(owner == 0 || shell_transient(m, seg, owner));
         if (m[0] == 'Z' && held && owner > 8) {
             s_top_owner = owner;
+            s_top_block = seg;
         }
         if (!held) {
             uint32_t below = end <= top ? size : top - seg - 1;     /* (what's below the top) */
@@ -575,6 +578,105 @@ bool pc_xms_memory(uint32_t *free_kb, uint32_t *used_kb)
             s_xms_table = a;
             return true;
         }
+    }
+    return false;
+}
+
+/* Windows 3.0 in Standard Mode: its DOS extender (DOSX, holding the top
+ * of DOS's memory) took all of DOS's and the XMS driver's free memory, and
+ * KRNL286 hands it out from its global heap. Its arenas: 16 bytes before
+ * each block (a lock count or signature, the owner: 0 free, FFFF a
+ * sentinel; the size in paragraphs, flags: 08 discardable; the previous
+ * and next arenas' selectors, ...), linked through the LDT (each selector's
+ * base the arena), the first a sentinel at the start of DOSX's block whose
+ * previous is itself, the last one whose next is itself. Windows' own free
+ * memory, as its About box shows it (GetFreeSpace): the free blocks and the
+ * discardable ones not locked; came within 2 KB of it (1234 against 1236
+ * KB, 3754 against 3756), each block with its arena. The LDT: the CPU's
+ * when in protected mode (the extender drops back to real mode for DOS's
+ * calls), kept. Every link is checked against the next arena's previous:
+ * a heap being changed meanwhile gives no answer, not a wrong one.
+ */
+static uint32_t s_ldt_base, s_ldt_limit, s_win_first;
+static uint16_t s_win_first_sel;
+
+static bool ldt_base(uint16_t sel, uint32_t *base)
+{
+    const uint32_t ram_size = PC_RAM_BYTES(pc.cfg.ext_kb);
+    uint32_t i = sel & ~7u;
+    if (!(sel & 4) || i + 7 > s_ldt_limit || s_ldt_base + i + 8 > ram_size) {
+        return false;
+    }
+    const uint8_t *d = pc.ram + s_ldt_base + i;
+    *base = (uint32_t)(d[2] | d[3] << 8 | d[4] << 16);
+    return *base + 16 <= ram_size;
+}
+
+static inline uint16_t rd16(uint32_t a)
+{
+    return (uint16_t)(pc.ram[a] | pc.ram[a + 1] << 8);
+}
+
+/* The first sentinel: owner FFFF, one paragraph, its previous itself */
+static bool win_first(uint32_t a)
+{
+    uint32_t b;
+    return rd16(a + 1) == 0xFFFF && rd16(a + 3) == 1 && ldt_base(rd16(a + 6), &b) && b == a;
+}
+
+bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb)
+{
+    if (pc.cfg.board != PC_AT || pc.ram == NULL) {
+        return false;
+    }
+    uint32_t f, l;
+    char holder[9];
+    if (!pc_dos_memory(&f, &l, holder) || strcmp(holder, "DOSX") != 0 || s_top_block == 0) {
+        s_win_first = 0;
+        return false;
+    }
+    if ((pc.cpu.msw & 1) && pc.cpu.ldtr.rhi >= 8 && pc.cpu.ldtr.rlo <= pc.cpu.ldtr.rhi) {
+        s_ldt_base = pc.cpu.ldtr.base;
+        s_ldt_limit = pc.cpu.ldtr.rhi;
+    }
+    if (s_ldt_limit == 0) {
+        return false;
+    }
+    if (!s_win_first || !win_first(s_win_first)) {
+        s_win_first = 0;
+        uint32_t start = (s_top_block + 1) * 16;
+        for (uint32_t a = start; a < start + 0x1000; a += 16) {
+            if (win_first(a)) {
+                s_win_first = a;
+                s_win_first_sel = rd16(a + 6);
+                break;
+            }
+        }
+        if (!s_win_first) {
+            return false;
+        }
+    }
+    uint32_t a = s_win_first, free_b = 0, used_b = 0;
+    uint16_t sel = s_win_first_sel;
+    for (int n = 0; n < 8192; n++) {
+        uint16_t owner = rd16(a + 1), next = rd16(a + 8);
+        uint32_t bytes = (uint32_t)(rd16(a + 3) + 1) * 16;
+        if (owner == 0 || ((pc.ram[a + 5] & 0x08) && pc.ram[a] == 0)) {
+            free_b += bytes;                /* free, or discardable and not locked */
+        } else if (owner < 0xFFF0) {
+            used_b += bytes;                /* (not the sentinels) */
+        }
+        if (next == sel) {
+            *free_kb = free_b / 1024;
+            *total_kb = (free_b + used_b) / 1024;
+            return free_b + used_b > 0;
+        }
+        uint32_t b;
+        if (!ldt_base(next, &b) || rd16(b + 6) != sel) {
+            return false;                   /* a link that doesn't hold */
+        }
+        a = b;
+        sel = next;
     }
     return false;
 }

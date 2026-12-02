@@ -656,7 +656,24 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
      */
     uint32_t free_kb, largest_kb;
     char holder[9];
-    if (started && pc_dos_memory(&free_kb, &largest_kb, holder)) {
+    bool windows = false;
+    uint32_t win_free_kb, win_total_kb;
+    if (started && pc_dos_memory(&free_kb, &largest_kb, holder)
+        && (windows = strcmp(holder, "DOSX") == 0)) {
+        /* Windows 3.0 in Standard Mode: its DOS extender took all of DOS's
+         * memory (and the XMS); what's free is in Windows' own heap
+         */
+        if (pc_windows_memory(&win_free_kb, &win_total_kb)) {
+            snprintf(text, sizeof(text), "Windows (Standard Mode) is running: %u KB of %u KB free "
+                     "<span class=\"dim\">(its own memory, as its About box counts it, within a few KB; "
+                     "DOS gave it all of its)</span>", (unsigned)win_free_kb, (unsigned)win_total_kb);
+            emu_json_row_bar(j, "Free RAM", text, 100 - (int)((uint64_t)win_free_kb * 100 / win_total_kb));
+        } else {
+            snprintf(text, sizeof(text), "Windows (Standard Mode) is running: DOS gave it all of its memory "
+                     "<span class=\"dim\">(0 KB of %u KB left to DOS)</span>", (unsigned)s_cfg.conv_kb);
+            emu_json_row_bar(j, "Free RAM", text, 100);
+        }
+    } else if (started && pc_dos_memory(&free_kb, &largest_kb, holder)) {
         int len = snprintf(text, sizeof(text), "%u KB of %u KB", (unsigned)free_kb, (unsigned)s_cfg.conv_kb);
         if (largest_kb < free_kb) {
             len += snprintf(text + len, sizeof(text) - (size_t)len,
@@ -673,7 +690,9 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
      */
     uint32_t used_kb;
     if (started && pc_xms_memory(&free_kb, &used_kb) && free_kb + used_kb > 0) {
-        snprintf(text, sizeof(text), "%u KB of %u KB", (unsigned)free_kb, (unsigned)(free_kb + used_kb));
+        snprintf(text, sizeof(text), windows ? "%u KB of %u KB <span class=\"dim\">(Windows is running: its DOS "
+                 "extender took what was free, for its own memory above)</span>" : "%u KB of %u KB",
+                 (unsigned)free_kb, (unsigned)(free_kb + used_kb));
         emu_json_row_bar(j, "Free XMS", text, (int)(used_kb * 100 / (free_kb + used_kb)));
     }
 

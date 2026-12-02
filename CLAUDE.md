@@ -217,6 +217,22 @@ shared with the other projects: after another one, a full `flash`.
   looked for in the HMA and then the driver's memory, only while a device
   header named XMSXXXX0 is there; kept while it holds. Under it SMARTDRV's
   cache (1 MB of 4) and Windows' heap (all the rest) show as in use.
+- **Windows' own memory** (`pc_windows_memory()`; while DOSX holds the top
+  of DOS's memory both rows say Windows is running, Free RAM with this):
+  KRNL286's global heap, arenas of 16 bytes before each block (byte 0 a
+  signature or 0, the owner: 0 free, FFFF a sentinel; the size in
+  paragraphs, flags at 5: 08 discardable; the previous and next arenas'
+  selectors at 6 and 8), linked through the LDT (a selector's base is its
+  arena). The first is a sentinel near the start of DOSX's block (owner
+  FFFF, size 1, previous itself), the last one's next is itself; every
+  link is checked against the next arena's previous. The LDT: the CPU's
+  while in protected mode, kept (the extender resets to real mode for
+  DOS's calls). Free as About counts it (GetFreeSpace): the free blocks
+  and the unlocked discardable ones, with their arenas: 1234 KB against
+  About's 1236 (1 MB extended), 3754 against 3756 (4 MB, host and Tab5),
+  3739 against 3743 with the Clock open; the few KB left weren't found
+  (perhaps blocks marked discardable only in the handle table). Found
+  from memory dumps (`PC_DUMP_RAM`) with About open.
 - **The web page's machine card** (`status_rows()` in `main/main.c`,
   `pc_get_machine()`: plain copies of the chips' registers and the BIOS
   data area): System (CPU, clock, the 286's real or protected mode,
@@ -247,7 +263,8 @@ shared with the other projects: after another one, a full `flash`.
   `PC_TRACE_ALL=<frame>`, `PC_LOG13` (INT 13h calls, the disk controller's
   commands), `PC_WAV=<file>`, `PC_DEBUG=<port>`, `PC_KEYS="<frame>:<hex>[:<frames>];..."`
   (a key held), `PC_FPU` (the coprocessor), `PC_PRINTER=<file>`,
-  `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
+  `PC_DUMP_RAM=<file>` (the PC's memory at the end: 1 MB, then the
+  extended), `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
   with `fsck_msdos -n` on the partition). `PC_HD` takes a folder too. Runs
   ~200x real time.
 - **Test programs** (`components/ibmpc/host/tests/*.S`, `tools/mkboot.sh
