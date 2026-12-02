@@ -365,8 +365,14 @@ int main(int argc, char **argv)
         }
         printf("\n");
         uint32_t free_kb, largest_kb;
-        if (pc_dos_memory(&free_kb, &largest_kb)) {
-            printf("DOS: %u KB free, the largest block %u KB\n", (unsigned)free_kb, (unsigned)largest_kb);
+        char holder[9];
+        if (pc_dos_memory(&free_kb, &largest_kb, holder)) {
+            printf("DOS: %u KB free, the largest block %u KB%s%s\n", (unsigned)free_kb, (unsigned)largest_kb,
+                   holder[0] ? ", the rest held by " : "", holder);
+        }
+        uint32_t xms_used_kb;
+        if (pc_xms_memory(&free_kb, &xms_used_kb)) {
+            printf("XMS: %u KB free, %u KB in use\n", (unsigned)free_kb, (unsigned)xms_used_kb);
         }
         for (int d = 0; d < PC_FLOPPIES + PC_HARD_DISKS; d++) {
             uint64_t free_bytes, size;

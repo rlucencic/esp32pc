@@ -90,7 +90,9 @@ shared with the other projects: after another one, a full `flash`.
   for it), 88h (extended memory size), 89h (into protected mode, IBM's
   GDT layout), C0h, and POST honours the shutdown byte's 05h and 0Ah (back
   to 40:67, which is how programs leave protected mode: a triple fault or
-  the 8042's reset).
+  the 8042's reset) and 09h (the block move's return as IBM's BIOS has it:
+  SS:SP from 40:69/40:67, POP DS, POP ES, POPA, IRET; ours moves without a
+  reset, but Windows 3.0's DOS extender builds that stack itself).
 - **Video cards**: the CGA and Hercules from their 6845's registers; the
   EGA and VGA (`vga.c`) with 256 KB as four interleaved planes (`vram[o *
   4 + p]`, so chain-4 is linear: mode 13h maps A0000h straight into the
@@ -199,12 +201,27 @@ shared with the other projects: after another one, a full `flash`.
   with a bar, like the ST's, Macs', Archimedes' and IIGS's): DOS's memory
   control blocks, the chain's start found by looking for one that reaches
   the top of conventional memory. At the prompt FreeCOM keeps ~68 KB of it
-  (swapped out to XMS when a program runs: MEM shows more).
+  (swapped out to XMS when a program runs: MEM shows more); MS-DOS's
+  COMMAND.COM holds all the rest for its transient part (the last block,
+  owned by the primary shell: a PSP that is its own parent), counted free,
+  since the program it starts gets it (594 KB under MS-DOS 6.22 with
+  DOS=HIGH). A program holding the top block is named (its MCB's name, DOS
+  4+: "the rest: DOSX" while Windows runs).
+- **Free XMS** (`pc_xms_memory()`, the row under it): the XMS driver's
+  handle table, entries of a flag (1 free, 2 used, 4 unused), a lock
+  count, start and size in KB (four bytes each), as XMS 3.0's INT 2Fh
+  AX=4309h describes them to MEM. MS-DOS 6.22's HIMEM 3.10 keeps it in the
+  HMA with DOS=HIGH, and no pointer to it was found in its resident part:
+  the table is recognised by what it holds (8 entries or more in a row,
+  every block within the extended memory, all of them no more than it),
+  looked for in the HMA and then the driver's memory, only while a device
+  header named XMSXXXX0 is there; kept while it holds. Under it SMARTDRV's
+  cache (1 MB of 4) and Windows' heap (all the rest) show as in use.
 - **The web page's machine card** (`status_rows()` in `main/main.c`,
   `pc_get_machine()`: plain copies of the chips' registers and the BIOS
   data area): System (CPU, clock, the 286's real or protected mode,
   instructions a second), Memory (conventional, extended, the A20 gate),
-  Free RAM, ROM, Screen (the card, the BIOS's mode, the picture and its
+  Free RAM, Free XMS, ROM, Screen (the card, the BIOS's mode, the picture and its
   rate, page and cursor in text), Palette (the EGA's/VGA's 16 attributes
   through the DAC, mode 13h the DAC's first 16; the CGA's colours), Sound
   (the speaker's PIT channel 2, AdLib channels keyed on, the Sound
@@ -269,6 +286,28 @@ shared with the other projects: after another one, a full `flash`.
   and USR.MNX in B:, `=` at its monitor, `fd1` for /usr, `root`; ESC, `c0=at`,
   `boot` for its AT disk driver. GLaBIOS's 8X ROM with `PC_BIOS` (XT): its
   POST passes, it boots A: and C:.
+- **Windows 3.0 in Standard Mode** (2026-12-02): MS-DOS 6.22 and Windows
+  3.00a from the TOSEC "IBM PC Compatibles" set (the user's Drive, folder
+  PC_XT_AT; 1.44 MB `.ima` floppies). The disks, the installed hard disks
+  and the host's runner are in `~/Development/pc-dl/win30-2026-12-02/`
+  (not in git): `dos622.hdd` (MS-DOS installed), `win30.hdd` (and Windows),
+  `pcrun.py <out> <frames> <every> [--hd <img> | --newhd] [--a <img>]
+  [--type ...] [--insert ...] [--mouse ...] [--keys ...] [--keephd <img>]`
+  (the AT, the VGA, 1 MB extended, a contact sheet). The install on the
+  host, frame by frame: MS-DOS's Setup from Disk 1 with a blank 32 MB C:
+  (Enter at 600, 1200, 1800; Disk 2 at 5500 and Enter; Disk 3 at 16200;
+  the floppy out at 28000, Enter 28100 and 29500: `C:\>` from C:). Then
+  `a:\setup` from Windows' Disk 1 (it boots on to C:; Enter at 2000, 2900,
+  3800; Disk 2 at 7000; the graphical part from ~8000, Disks 3 and 4 at
+  18000 and 23000, the CONFIG.SYS changes accepted, the printers
+  cancelled, Reboot). `win /s` at the prompt (frame 2000: typed earlier,
+  the boot's buffer flush loses it): Program Manager at ~3000; Help >
+  About says Standard Mode, File > Run starts Clock, the mouse (Windows
+  doubles a 10-mickey packet: half steps) opens Games and Solitaire. The
+  Tab5 (the same disk uploaded, 4 MB extended): the same, the touchpad
+  moves the pointer and its tap opens a menu, core 1 55-62%.
+  Windows' Setup puts its own SMARTDRV.SYS in CONFIG.SYS, which refuses
+  DOS 6.22 ("Incorrect DOS version"): harmless, DOS's SMARTDRV.EXE loads.
 - **FreeDOS 1.3**'s floppy edition (`144m/x86BOOT.img`, GPL, from
   ibiblio.org) boots to its installer on the 8088 in ~100 s of emulated time
   (its 39 KB SETUP.BAT read line by line from the floppy: a real XT is that
@@ -405,6 +444,18 @@ shared with the other projects: after another one, a full `flash`.
   "suspect partition" when the folder disk's partition ended at its last
   cluster but the CHS end at the cylinder's; both are worked out from the
   last sector now.
+- **Windows 3.0's DOS extender comes back to real mode through shutdown
+  code 09h**: DOSX writes 09h to CMOS 0Fh and triple-faults; POST knew only
+  05h and 0Ah, so `win /s` cold-booted the PC. 09h is IBM's return from
+  its INT 15h block move, and DOSX leaves at 40:67 the stack that move
+  would have pushed (DS, ES, a PUSHA frame whose SP word is where PUSHA
+  began, then IP, CS, FLAGS): reading it there gave the order. Logging
+  CMOS 0Fh writes and CPU resets found it in one run.
+- **The page's free memory needs who's holding it**: MS-DOS 6.22's prompt
+  showed "0 KB of 640 KB", as COMMAND.COM owns the top block, and with
+  Windows running the DOS extender owns all of it (and all the XMS, its
+  heap: About says 3756K free). Now the shell's block counts free and the
+  holder is named.
 - **The S3's instruction cache is its limit for BIOS-heavy code**: with
   16 KB, FreeCOM's loop ran at 85-100% depending on the build (where the
   functions landed); with 32 KB at 69% of core 1. Measure with real
@@ -413,9 +464,10 @@ shared with the other projects: after another one, a full `flash`.
 ## Open items (the phases in docs/architecture.md)
 
 - Of the architecture's "checked by" list: Commander Keen 1 and 4,
-  Wolfenstein 3D, Duke Nukem 1 and OpenGEM (FreeGEM) run; not Windows
-  3.0's standard mode (not available), nor a real AT BIOS ROM (none is
-  freely available; the option is in).
+  Wolfenstein 3D, Duke Nukem 1, OpenGEM (FreeGEM) and Windows 3.0's
+  Standard Mode run (host and Tab5, 2026-12-02); not a real AT BIOS ROM
+  (none is freely available; the option is in). Windows 3.0 on the
+  MaTouch not tried.
 - Not checked by eye, ear or hand: the panel's picture by eye (only LCD
   captures), keys from a real keyboard, a real Bluetooth mouse (touch and
   the host's scripted mouse were), the speaker's, AdLib's and Sound

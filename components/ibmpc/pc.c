@@ -403,10 +403,27 @@ void pc_run_frame(void)
  */
 static uint32_t s_first_mcb;
 
+/* The last block held by the primary shell (its PSP its own parent), not its
+ * PSP's block: MS-DOS's COMMAND.COM keeps the rest of memory for its
+ * transient part while at its prompt and gives it to the program it starts.
+ * Counted free: what a program run from the prompt gets.
+ */
+static bool shell_transient(const uint8_t *m, uint32_t seg, uint32_t owner)
+{
+    if (m[0] != 'Z' || owner == seg + 1 || owner < 0x40 || owner >= (uint32_t)pc.cfg.conv_kb * 64) {
+        return false;
+    }
+    const uint8_t *psp = pc.ram + owner * 16;
+    return psp[0] == 0xCD && psp[1] == 0x20 && (uint32_t)(psp[0x16] | psp[0x17] << 8) == owner;
+}
+
+static uint32_t s_top_owner;           /* the last block's, when a program holds it */
+
 static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
 {
     const uint32_t top = (uint32_t)pc.cfg.conv_kb * 64;
     uint32_t free_p_sum = 0, largest = 0;
+    s_top_owner = 0;
     for (int n = 0; n < 2000 && seg < top; n++) {
         const uint8_t *m = pc.ram + seg * 16;
         if (m[0] != 'M' && m[0] != 'Z') {
@@ -414,7 +431,11 @@ static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
         }
         uint32_t owner = (uint32_t)(m[1] | m[2] << 8), size = (uint32_t)(m[3] | m[4] << 8);
         uint32_t end = seg + 1 + size;
-        if (owner == 0) {
+        bool held = !(owner == 0 || shell_transient(m, seg, owner));
+        if (m[0] == 'Z' && held && owner > 8) {
+            s_top_owner = owner;
+        }
+        if (!held) {
             uint32_t below = end <= top ? size : top - seg - 1;     /* (what's below the top) */
             free_p_sum += below;
             largest = below > largest ? below : largest;
@@ -435,7 +456,7 @@ static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
     return seg >= top;
 }
 
-bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb)
+bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb, char holder[9])
 {
     uint32_t f, l;
     bool found = s_first_mcb && walk_mcbs(s_first_mcb, &f, &l);
@@ -451,7 +472,111 @@ bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb)
     }
     *free_kb = f / 64;
     *largest_kb = l / 64;
+    /* the program holding the top of memory: its name in its PSP's block
+     * (DOS 4 and later), as MEM shows it
+     */
+    holder[0] = 0;
+    if (s_top_owner) {
+        const uint8_t *name = pc.ram + (s_top_owner - 1) * 16 + 8;
+        int n = 0;
+        while (n < 8 && name[n] >= 0x21 && name[n] < 0x7F) {
+            holder[n] = (char)(name[n] >= 'a' && name[n] <= 'z' ? name[n] - 32 : name[n]);
+            n++;
+        }
+        holder[n] = 0;
+    }
     return true;
+}
+
+/* An XMS driver's free extended memory, from its handle table: entries of
+ * a flag (1 free, 2 used, 4 unused), a lock count, the block's start and
+ * size in KB (four bytes each), as XMS 3.0's INT 2Fh AX=4309h describes
+ * them to MEM.EXE. Where the driver keeps them (MS-DOS 6.22's HIMEM, with
+ * DOS=HIGH: in the HMA) isn't written down anywhere this side can read, so
+ * the table is found by what it holds: at least 8 such entries in a row,
+ * every block within the extended memory and all of them no more than it;
+ * looked for (in the HMA, then the driver's own memory) only while a
+ * driver's device header (XMSXXXX0) is there, then kept while it holds.
+ */
+#define XMS_ENTRY       10
+#define XMS_MIN_ENTRIES 8
+
+static uint32_t s_xms_seg, s_xms_table;
+
+static bool xms_table(uint32_t a, uint32_t end, uint32_t *free_kb, uint32_t *used_kb)
+{
+    const uint32_t lo = 1024, hi = 1024 + pc.cfg.ext_kb;
+    uint32_t f = 0, u = 0, n = 0, blocks = 0;
+    for (; n < 1024 && a + XMS_ENTRY <= end; n++, a += XMS_ENTRY) {
+        const uint8_t *e = pc.ram + a;
+        if (e[0] == 0x04) {
+            continue;
+        }
+        if (e[0] != 0x01 && e[0] != 0x02) {
+            break;
+        }
+        uint32_t base = (uint32_t)(e[2] | e[3] << 8 | e[4] << 16 | (uint32_t)e[5] << 24);
+        uint32_t size = (uint32_t)(e[6] | e[7] << 8 | e[8] << 16 | (uint32_t)e[9] << 24);
+        if (base < lo || base > hi || size > hi - base) {
+            break;
+        }
+        if (e[0] == 0x01) {
+            f += size;
+        } else {
+            u += size;
+        }
+        blocks++;
+    }
+    if (n < XMS_MIN_ENTRIES || blocks == 0 || f + u > pc.cfg.ext_kb) {
+        return false;
+    }
+    *free_kb = f;
+    *used_kb = u;
+    return true;
+}
+
+bool pc_xms_memory(uint32_t *free_kb, uint32_t *used_kb)
+{
+    if (pc.cfg.board != PC_AT || pc.ram == NULL || pc.cfg.ext_kb < 64) {
+        return false;
+    }
+    const uint32_t top = (uint32_t)pc.cfg.conv_kb * 1024, hma = 0x100000, hma_end = 0x10FFF0;
+    /* the driver: its header's name (kept while it's still there) */
+    if (!s_xms_seg || memcmp(pc.ram + s_xms_seg * 16 + 10, "XMSXXXX0", 8) != 0) {
+        s_xms_seg = 0;
+        s_xms_table = 0;
+        for (uint32_t seg = 0x50; seg * 16 + 18 < top; seg++) {
+            if (memcmp(pc.ram + seg * 16 + 10, "XMSXXXX0", 8) == 0) {
+                s_xms_seg = seg;
+                break;
+            }
+        }
+        if (!s_xms_seg) {
+            return false;
+        }
+    }
+    if (s_xms_table) {
+        uint32_t end = s_xms_table >= hma ? hma_end : top;
+        if (xms_table(s_xms_table, end, free_kb, used_kb)) {
+            return true;
+        }
+        s_xms_table = 0;
+    }
+    /* the table: the HMA first, then the driver's memory */
+    for (uint32_t a = hma; a + XMS_ENTRY * XMS_MIN_ENTRIES <= hma_end; a++) {
+        if ((pc.ram[a] == 0x01 || pc.ram[a] == 0x02) && xms_table(a, hma_end, free_kb, used_kb)) {
+            s_xms_table = a;
+            return true;
+        }
+    }
+    uint32_t start = s_xms_seg * 16;
+    for (uint32_t a = start; a < start + 0x10000 && a + XMS_ENTRY * XMS_MIN_ENTRIES <= top; a++) {
+        if ((pc.ram[a] == 0x01 || pc.ram[a] == 0x02) && xms_table(a, top, free_kb, used_kb)) {
+            s_xms_table = a;
+            return true;
+        }
+    }
+    return false;
 }
 
 void pc_get_machine(pc_machine_t *m)

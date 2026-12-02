@@ -447,7 +447,10 @@ measurements written down.
   ending back in real mode through a triple fault and the shutdown byte)
   and Minix 2.0.4: its 16-bit kernel in protected mode, its floppy and AT
   disk drivers, multiuser, a shell. The 8254's read-back was in already.
-  Not checked: HIMEM.SYS's LOADALL and Windows 3.0 (not available).
+  Not checked then: HIMEM.SYS's LOADALL and Windows 3.0 (not available).
+  Windows 3.0 in standard mode since 2026-12-02 (host and Tab5, MS-DOS
+  6.22's HIMEM, the TOSEC floppies): its DOS extender returns to real mode
+  through the shutdown byte's 09h, which POST now honours.
 - **Phases 7-8, EGA and VGA** (2026-10-20): one module for both: 256 KB of
   planes interleaved so that chain-4 is linear, the planar logic in the
   memory callbacks (mode 13h mapped directly), drawing from the registers

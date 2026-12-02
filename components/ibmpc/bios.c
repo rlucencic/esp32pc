@@ -360,6 +360,39 @@ static void post(x86_t *c)
     if (at) {
         uint8_t code = rtc_shutdown_code();
         rtc_set_shutdown_code(0);
+        if (code == 0x09) {
+            /* Back into INT 15h AH=87h's block move, as IBM's AT BIOS does
+             * it: its stack from 40:67 (SP) and 40:69 (SS), where the move
+             * had pushed the caller's interrupt frame, PUSHA, ES, DS. Ours
+             * moves without a reset, but Windows 3.0's DOS extender (Standard
+             * Mode) builds such a stack itself to come back to real mode
+             * (the CPU reset by a triple fault): without this, a cold boot.
+             */
+            x86_load_seg(c, X86_SS, bda16(0x69));
+            uint16_t sp = bda16(0x67);
+            uint32_t ss = (uint32_t)bda16(0x69) << 4;
+#define POP16() (sp += 2, (uint16_t)(pc.ram[(ss + (uint16_t)(sp - 2)) & 0xFFFFF] | \
+                                     pc.ram[(ss + (uint16_t)(sp - 1)) & 0xFFFFF] << 8))
+            uint16_t ds = POP16();
+            uint16_t es = POP16();
+            for (int r = X86_DI; r >= X86_AX; r--) {
+                uint16_t v = POP16();
+                if (r != X86_SP) {
+                    c->r.w[r] = v;          /* POPA: SP's word skipped */
+                }
+            }
+            uint16_t ip = POP16();
+            uint16_t cs = POP16();
+            uint16_t flags = POP16();
+#undef POP16
+            x86_load_seg(c, X86_DS, ds);
+            x86_load_seg(c, X86_ES, es);
+            c->r.w[X86_SP] = sp;
+            x86_load_seg(c, X86_CS, cs);
+            c->ip = ip;
+            x86_set_flags(c, flags);        /* IRET */
+            return;
+        }
         if (code == 0x05 || code == 0x0A) {
             if (code == 0x05) {
                 pic_write(1, 0, 0x20);

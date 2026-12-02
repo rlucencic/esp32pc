@@ -162,7 +162,13 @@ typedef struct {
 } pc_machine_t;
 void pc_get_machine(pc_machine_t *m);
 /* DOS's free conventional memory and its largest free block (KB), from
- * its memory control blocks; false while there's no DOS (any task: it only
- * reads the PC's memory)
+ * its memory control blocks, and the program that holds the top of it (its
+ * name, "" if none or unnamed); false while there's no DOS (any task: it
+ * only reads the PC's memory)
  */
-bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb);
+bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb, char holder[9]);
+/* The AT's extended memory as its XMS driver (HIMEM) hands it out: free
+ * and in use, KB, from the driver's handle table; false without one (or a
+ * driver whose table isn't XMS 3.0's). Any task: it only reads memory
+ */
+bool pc_xms_memory(uint32_t *free_kb, uint32_t *used_kb);

@@ -26,10 +26,15 @@
   <img alt="Minix 2.0.4 booted from floppies on the emulated PC/AT: executing in 16-bit protected mode, 1608K of memory, the RAM disk loaded, /usr mounted from the second floppy, root logged in, uname -a" src="docs/images/minix-286.png" width="49%">
   <img alt="The VGA's mode 13h: a grid of its 256 default colours, a diagonal line drawn through the BIOS, and the colour read back at one point" src="docs/images/vga-256.png" width="49%">
   <br>
+  <img alt="Windows 3.0 on the emulated PC/AT: Program Manager with its Main group (File Manager, Control Panel, Print Manager, Clipboard, DOS Prompt, Windows Setup, Read Me) and the About box: Microsoft Windows Version 3.00a, Standard Mode, Free Memory 3756K, Free System Resources 86%" src="docs/images/windows30.png" width="49%">
+  <img alt="Solitaire with a fresh deal under Windows 3.0, and the analog Clock in front of it" src="docs/images/windows30-apps.png" width="49%">
+  <br>
   <sub>FreeDOS 1.3 on the emulated PC/XT: its installer on the CGA, and the Hercules card's
   text with two blank hard disks. Minix 2.0.4 running the PC/AT's 80286 in protected mode,
-  and the VGA's 256 colours (a test program). All from the desktop build of the same
-  emulator (<code>components/ibmpc/host</code>).</sub>
+  and the VGA's 256 colours (a test program): from the desktop build of the same
+  emulator (<code>components/ibmpc/host</code>). Windows 3.0 in Standard Mode on the Tab5
+  (the 80286 at 6 MHz, 4 MB of extended memory, MS-DOS 6.22): Program Manager and its
+  About box, Solitaire and the Clock.</sub>
 </p>
 
 esp32pc turns a Makerfabs MaTouch ESP32-S3 7" or an M5Stack Tab5 into an
@@ -94,7 +99,10 @@ x86 core.
   four privilege levels, call, interrupt, trap and task gates, task
   switches, exceptions with their error codes, the double fault and the
   shutdown that brings a program back to real mode, and LOADALL. Minix 2's
-  16-bit kernel runs on it, with its own floppy and hard disk drivers.
+  16-bit kernel runs on it, with its own floppy and hard disk drivers, and
+  **Windows 3.0 in Standard Mode** (installed from its floppies onto MS-DOS
+  6.22, with the mouse and the VGA: Program Manager, File Manager, Clock,
+  Solitaire).
 - **The PC/XT**: its interrupt controller, timer (the 18.2 Hz tick, the
   speaker's channel) and keyboard port; its memory map.
 - **The PC/AT**: extended memory (FreeDOS's FDXMS286 XMS driver and DOS
@@ -102,7 +110,9 @@ x86 core.
   CPU's reset), the CMOS clock with the board's time, the second interrupt
   and DMA controllers, the hard disk controller (the WD1003's registers, as
   IDE drives answer them), the BIOS's extended memory and protected mode
-  services (INT 15h AH=87h, 88h, 89h).
+  services (INT 15h AH=87h, 88h, 89h), and the return from protected
+  mode through a reset as IBM's BIOS does it (the shutdown codes 05h, 09h
+  and 0Ah: Windows 3.0's DOS extender uses 09h).
 - **CGA and Hercules**: drawn from the 6845's registers, so programs that
   set up their own timings show as on the cards (palette and mode changes
   in the middle of the picture too); their status registers follow the
@@ -151,7 +161,8 @@ x86 core.
   [GLaBIOS](https://github.com/640-KB/GLaBIOS) passes its POST and boots
   floppies and hard disks.
 - **The web page** shows DOS's free memory with a bar, as the other
-  emulators show their systems'.
+  emulators show their systems' (and which program holds the rest), and the
+  free extended memory as the XMS driver (HIMEM) hands it out.
 - **The debugger**: breakpoints, stepping, registers, memory and the
   disassembly from VS Code over WiFi (esp32emu's debugger and its
   extension).

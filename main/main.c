@@ -650,15 +650,31 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
                  started ? s_cfg.conv_kb : settings.ram_kb);
     }
     emu_json_row(j, "Memory", text);
-    /* DOS's, below 640 KB (FreeCOM keeps ~68 KB of it at the prompt) */
+    /* DOS's, below 640 KB (FreeCOM keeps ~68 KB of it at the prompt; MS-DOS's
+     * COMMAND.COM holds the rest for its transient part, counted free: a
+     * program it starts gets it)
+     */
     uint32_t free_kb, largest_kb;
-    if (started && pc_dos_memory(&free_kb, &largest_kb)) {
+    char holder[9];
+    if (started && pc_dos_memory(&free_kb, &largest_kb, holder)) {
         int len = snprintf(text, sizeof(text), "%u KB of %u KB", (unsigned)free_kb, (unsigned)s_cfg.conv_kb);
         if (largest_kb < free_kb) {
-            snprintf(text + len, sizeof(text) - (size_t)len, " <span class=\"dim\">(largest block %u KB)</span>",
-                     (unsigned)largest_kb);
+            len += snprintf(text + len, sizeof(text) - (size_t)len,
+                            " <span class=\"dim\">(largest block %u KB)</span>", (unsigned)largest_kb);
+        }
+        if (holder[0] && len < (int)sizeof(text)) {
+            /* who has it: Windows' DOS extender takes it all, a game what it needs */
+            snprintf(text + len, sizeof(text) - (size_t)len, " <span class=\"dim\">(the rest: %s)</span>", holder);
         }
         emu_json_row_bar(j, "Free RAM", text, 100 - (int)(free_kb * 100 / s_cfg.conv_kb));
+    }
+    /* The AT's extended memory as the XMS driver (HIMEM) hands it out:
+     * SMARTDRV's cache, Windows' heap and the like hold the rest
+     */
+    uint32_t used_kb;
+    if (started && pc_xms_memory(&free_kb, &used_kb) && free_kb + used_kb > 0) {
+        snprintf(text, sizeof(text), "%u KB of %u KB", (unsigned)free_kb, (unsigned)(free_kb + used_kb));
+        emu_json_row_bar(j, "Free XMS", text, (int)(used_kb * 100 / (free_kb + used_kb)));
     }
 
     bool ega = video == PC_EGA || video == PC_VGA;
