@@ -323,7 +323,14 @@ shared with the other projects: after another one, a full `flash`.
   About says Standard Mode, File > Run starts Clock, the mouse (Windows
   doubles a 10-mickey packet: half steps) opens Games and Solitaire. The
   Tab5 (the same disk uploaded, 4 MB extended): the same, the touchpad
-  moves the pointer and its tap opens a menu, core 1 55-62%.
+  moves the pointer and its tap opens a menu, core 1 49-52% (core 0
+  55-62%). The MaTouch (2026-12-02, 2 MB extended, the 287 on): Program
+  Manager, About says Standard Mode with 1964K free (the page 1962 KB),
+  at 102% of real time and 61 frames a second, core 1 87-88% (core 0
+  43-96%, the presenter drawing). Plain `win` picks the mode itself:
+  Standard with 2 or 4 MB extended, but Real Mode (397K free) with 1 MB,
+  where SMARTDRV's cache has taken all the XMS at boot; `win /s` forces
+  Standard there (SMARTDRV gives its cache back while Windows runs).
   After Setup, remove its CONFIG.SYS line `device=C:\WINDOWS\smartdrv.sys
   768`: Windows 3.0a's SMARTDRV.SYS refuses any DOS after 5 ("SMARTDrive:
   Incorrect DOS version" at every boot, on real machines too), and DOS
@@ -494,8 +501,8 @@ shared with the other projects: after another one, a full `flash`.
 - Of the architecture's "checked by" list: Commander Keen 1 and 4,
   Wolfenstein 3D, Duke Nukem 1, OpenGEM (FreeGEM) and Windows 3.0's
   Standard Mode run (host and Tab5, 2026-12-02); not a real AT BIOS ROM
-  (none is freely available; the option is in). Windows 3.0 on the
-  MaTouch not tried.
+  (none is freely available; the option is in). Windows 3.0 runs on the
+  MaTouch too (Testing).
 - Not checked by eye, ear or hand: the panel's picture by eye (only LCD
   captures), keys from a real keyboard, a real Bluetooth mouse (touch and
   the host's scripted mouse were), the speaker's, AdLib's and Sound
