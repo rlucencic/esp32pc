@@ -307,7 +307,8 @@ shared with the other projects: after another one, a full `flash`.
   3.00a from the TOSEC "IBM PC Compatibles" set (the user's Drive, folder
   PC_XT_AT; 1.44 MB `.ima` floppies). The disks, the installed hard disks
   and the host's runner are in `~/Development/pc-dl/win30-2026-12-02/`
-  (not in git): `dos622.hdd` (MS-DOS installed), `win30.hdd` (and Windows),
+  (not in git): `dos622.hdd` (MS-DOS installed), `win30.hdd` (and Windows,
+  CONFIG.SYS cleaned: below), `win30-setup.hdd` (as Setup left it),
   `pcrun.py <out> <frames> <every> [--hd <img> | --newhd] [--a <img>]
   [--type ...] [--insert ...] [--mouse ...] [--keys ...] [--keephd <img>]`
   (the AT, the VGA, 1 MB extended, a contact sheet). The install on the
@@ -323,8 +324,18 @@ shared with the other projects: after another one, a full `flash`.
   doubles a 10-mickey packet: half steps) opens Games and Solitaire. The
   Tab5 (the same disk uploaded, 4 MB extended): the same, the touchpad
   moves the pointer and its tap opens a menu, core 1 55-62%.
-  Windows' Setup puts its own SMARTDRV.SYS in CONFIG.SYS, which refuses
-  DOS 6.22 ("Incorrect DOS version"): harmless, DOS's SMARTDRV.EXE loads.
+  After Setup, remove its CONFIG.SYS line `device=C:\WINDOWS\smartdrv.sys
+  768`: Windows 3.0a's SMARTDRV.SYS refuses any DOS after 5 ("SMARTDrive:
+  Incorrect DOS version" at every boot, on real machines too), and DOS
+  6.22's SMARTDRV.EXE in AUTOEXEC.BAT already caches (5.01: 1 MB, 512 KB
+  while Windows runs). From DOS, so the FAT stays right: `copy
+  c:\config.sys c:\config.bak`, `find /i /v "smartdrv.sys" < c:\config.bak
+  > c:\config.sys`; CONFIG.SYS is then SETVER, HIMEM, DOS=HIGH, FILES=30.
+  Not SETVER for SMARTDRV.SYS instead: two caches. Done on every copy
+  (2026-12-02: the host's typed in and that image uploaded over the
+  Tab5's; `~/sdlemu/pc`'s edited the same way in sdlpc): the boot clean,
+  SMARTDRV's status and MEM (4 MB: 1,088K of XMS in use, 3,008K free, as
+  the page's Free XMS row) and Windows as before, host and Tab5.
 - **FreeDOS 1.3**'s floppy edition (`144m/x86BOOT.img`, GPL, from
   ibiblio.org) boots to its installer on the 8088 in ~100 s of emulated time
   (its 39 KB SETUP.BAT read line by line from the floppy: a real XT is that
