@@ -66,6 +66,7 @@ It's a sibling of
 [esp32mac3](https://github.com/rlucencic/esp32mac3) (Macintosh LC II and LC III),
 [esp32arc](https://github.com/rlucencic/esp32arc) (Acorn Archimedes),
 [esp32cpc](https://github.com/rlucencic/esp32cpc) (Amstrad CPC),
+[esp32pcw](https://github.com/rlucencic/esp32pcw) (Amstrad PCW 8256 and 8512),
 [esp32zx](https://github.com/rlucencic/esp32zx) (ZX Spectrum),
 [esp32cbm](https://github.com/rlucencic/esp32cbm) (Commodore 64 and 128),
 [esp32xl](https://github.com/rlucencic/esp32xl) (Atari 800XL and 130XE),
