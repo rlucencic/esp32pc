@@ -305,6 +305,19 @@ shared with the other projects: after another one, a full `flash`.
   on the world map: MaTouch 97-102% (core 1 92-96%), Tab5 99-100% (45%).
   Core 0 with AdLib music: 30-55% on the MaTouch, 41-58% on the Tab5.
   Internal RAM on the MaTouch: ~45 KB free, 27 KB the least.
+- Flash and PSRAM at 120 MHz on the MaTouch (esp32emu's
+  `boards/matouch_120mhz`, 2026-12-02; autostart copies at 80 and 120 MHz,
+  the boot from the card's disks to the DOS prompt): 100% either way, core
+  1 77-81% against 82-84% while booting (done at ~36 s both). Internal RAM
+  26.0 KB free against 28.8 (16.8 KB the least during an 8 MB upload,
+  which came back identical). Keen 4's map and the 8 MHz benchmark not run
+  again. With the speaker on (the same day, Start tapped through the UART
+  console): FreeDOS's boot the same (core 1 20% against 19% over 3
+  minutes); MS-DOS 6.22 from its Disk 1 in A: (Disk1-3 and Supplemental
+  in the card's PC folder): its boot, Setup's screen (core 1 4%) and, after
+  F3 F3, the A:\> prompt, where COMMAND.COM polls the keyboard (core 1 74%
+  at both speeds): no difference. Internal RAM 18.0 KB free at 120 MHz
+  (21.5 at 80), 9.2 KB the least during an 8 MB upload (identical back).
 - Both boards (2026-10-20), the AT at 6 MHz: the VGA costs no speed in
   text (the benchmark: MaTouch 100%, core 1 69-71% against 68% on the CGA;
   Tab5 37%); FreeDOS's boot with the VGA on the MaTouch 99-100%, core 1
