@@ -420,9 +420,9 @@ static bool shell_transient(const uint8_t *m, uint32_t seg, uint32_t owner)
 static uint32_t s_top_owner;           /* the last block's, when a program holds it */
 static uint32_t s_top_block;           /* ... and where that block is (its MCB's segment) */
 
-static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
+/* A chain from seg up to top (a segment: the end of DOS's memory) */
+static bool walk_mcbs_to(uint32_t seg, uint32_t top, uint32_t *free_p, uint32_t *largest_p)
 {
-    const uint32_t top = (uint32_t)pc.cfg.conv_kb * 64;
     uint32_t free_p_sum = 0, largest = 0;
     s_top_owner = 0;
     s_top_block = 0;
@@ -457,6 +457,11 @@ static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
     *free_p = free_p_sum;
     *largest_p = largest;
     return seg >= top;
+}
+
+static bool walk_mcbs(uint32_t seg, uint32_t *free_p, uint32_t *largest_p)
+{
+    return walk_mcbs_to(seg, (uint32_t)pc.cfg.conv_kb * 64, free_p, largest_p);
 }
 
 bool pc_dos_memory(uint32_t *free_kb, uint32_t *largest_kb, char holder[9])
@@ -685,6 +690,128 @@ bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb)
         sel = next;
     }
     return false;
+}
+
+/* OS/2 1.x's memory: its kernel keeps all of physical memory as one chain of
+ * blocks, each behind a 32-byte header at a multiple of 32 bytes: 'G', the
+ * flags word at 2 (1000h free), the block's size with its header at 8 (32
+ * bits), the previous and next headers' physical addresses at 0Ch and 10h
+ * (free blocks also on a list through 14h and 18h). A sentinel at each end:
+ * 'g', flags 1Dxxh (the first, in low memory, its previous itself) and
+ * 1Bxxh (the last, at the top, its next itself), words C0DEh FACEh at 4.
+ * Read from OS/2 1.1's (Nokia's) memory at its desktop: the free blocks'
+ * flags and their list agree to the byte. The DOS box's memory (RMSIZE) is
+ * one of its blocks in use, below 640 KB, with DOS's chain of memory control
+ * blocks in it (1.1's from 23FE:0 to the block's end).
+ */
+static uint32_t s_os2_first;
+static uint32_t s_os2_box;          /* the DOS box's block (its header), 0: none found */
+
+static inline uint32_t rd32(uint32_t a)
+{
+    return rd16(a) | (uint32_t)rd16(a + 2) << 16;
+}
+
+static bool os2_sentinel(uint32_t a, uint8_t kind)
+{
+    return pc.ram[a] == 'g' && pc.ram[a + 3] == kind && rd16(a + 4) == 0xC0DE && rd16(a + 6) == 0xFACE;
+}
+
+static bool os2_first(uint32_t a)
+{
+    return os2_sentinel(a, 0x1D) && rd32(a + 0x0C) == a;
+}
+
+bool pc_os2_running(void)
+{
+    if (pc.cfg.board != PC_AT || pc.ram == NULL) {
+        return false;
+    }
+    if (s_os2_first && os2_first(s_os2_first)) {
+        return true;
+    }
+    s_os2_first = 0;
+    for (uint32_t a = 0x400; a < 0x10000; a += 0x20) {    /* (1.1's at 7C0h) */
+        if (os2_first(a)) {
+            s_os2_first = a;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool pc_os2_memory(uint32_t *free_kb, uint32_t *largest_kb)
+{
+    if (!pc_os2_running()) {
+        return false;
+    }
+    const uint32_t ram_size = PC_RAM_BYTES(pc.cfg.ext_kb);
+    uint32_t a = s_os2_first, free_b = 0, largest = 0, box = 0;
+    for (int n = 0; n < 16384; n++) {
+        uint32_t next = rd32(a + 0x10);
+        if (next == a) {
+            if (!os2_sentinel(a, 0x1B)) {
+                return false;
+            }
+            *free_kb = free_b / 1024;
+            *largest_kb = largest / 1024;
+            s_os2_box = box;
+            return true;
+        }
+        if (next <= a || next + 0x20 > ram_size || rd32(next + 0x0C) != a || rd32(a + 8) != next - a) {
+            return false;                   /* a link that doesn't hold (being changed) */
+        }
+        if (pc.ram[a] == 'G' && (rd16(a + 2) & 0x1000)) {
+            free_b += next - a;
+            largest = next - a > largest ? next - a : largest;
+        } else if (pc.ram[a] == 'G' && next <= 0xA0000 && next - a >= 0x10000 && pc.ram[a + 0x20] == 'M') {
+            box = a;                        /* (the DOS box: 64 KB at least, a DOS chain) */
+        }
+        a = next;
+    }
+    return false;
+}
+
+/* Its shell not started yet: OS/2 loads the box's COMMAND.COM at boot, but
+ * the box runs only in front, so till the first switch to it the shell's
+ * own block holds what it was loaded into, its PSP's parent and environment
+ * still 0 (COMMAND.COM fills them in as it starts)
+ */
+static bool box_waiting(uint32_t seg, uint32_t top)
+{
+    for (int n = 0; n < 64 && seg < top; n++) {
+        const uint8_t *m = pc.ram + seg * 16;
+        uint32_t owner = (uint32_t)(m[1] | m[2] << 8), size = (uint32_t)(m[3] | m[4] << 8);
+        const uint8_t *psp = pc.ram + owner * 16;
+        if (owner == seg + 1 && psp[0] == 0xCD && psp[1] == 0x20 && !(psp[0x16] | psp[0x17])
+            && !(psp[0x2C] | psp[0x2D])) {
+            return true;
+        }
+        if (m[0] != 'M') {
+            break;
+        }
+        seg += 1 + size;
+    }
+    return false;
+}
+
+bool pc_os2_dos_box(uint32_t *free_kb, uint32_t *largest_kb, uint32_t *size_kb, bool *waiting)
+{
+    uint32_t f, l;
+    if (!pc_os2_running() || (!s_os2_box && !pc_os2_memory(&f, &l)) || !s_os2_box) {
+        return false;
+    }
+    uint32_t a = s_os2_box, next = rd32(a + 0x10);
+    if (pc.ram[a] != 'G' || next > 0xA0000 || next <= a + 0x20 || rd32(a + 8) != next - a
+        || !walk_mcbs_to((a + 0x20) / 16, next / 16, &f, &l)) {
+        s_os2_box = 0;                      /* (found again with the next pc_os2_memory()) */
+        return false;
+    }
+    *free_kb = f / 64;
+    *largest_kb = l / 64;
+    *size_kb = (next - a - 0x20) / 1024;
+    *waiting = box_waiting((a + 0x20) / 16, next / 16);
+    return true;
 }
 
 void pc_get_machine(pc_machine_t *m)

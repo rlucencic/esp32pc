@@ -83,6 +83,7 @@ static bool transfer(x86_t *c, int n, uint32_t lba, uint32_t count, bool write)
     uint32_t bytes = count * 512;
     disk_t *d = &disks[n];
     d->cylinder = (uint8_t)(lba / ((uint32_t)d->heads * d->sectors));
+    fdc_bios_access(n);
     if (addr + bytes <= (uint32_t)pc.cfg.conv_kb * 1024u) {
         return write ? disk_write(n, lba, count, pc.ram + addr) : disk_read(n, lba, count, pc.ram + addr);
     }

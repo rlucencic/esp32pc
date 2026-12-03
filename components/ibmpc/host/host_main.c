@@ -8,7 +8,8 @@
  *   PC_FLOPPY_A, PC_FLOPPY_B, PC_HD, PC_HD2   disk images (A:, B:, C:, D:; a hard
  *                                  disk can be a folder, read only)
  *   PC_DUMP_HD=<file>              write C:'s sectors to the file and stop (a folder's)
- *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end
+ *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end,
+ *                                  the 286's descriptor tables' registers in <file>.cpu
  *   PC_VIDEO=cga|herc|ega|vga   PC_CPU=8088|8086   PC_RAM=<KB>
  *   PC_BIOS=<rom file>             a real BIOS instead of the built-in one
  *   PC_MACHINE=at (an 80286 at PC_MHZ, default 6, with PC_EXT KB extended)
@@ -36,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pc.h"
+#include "pc_internal.h"
 #include "emudbg.h"
 #include "x86.h"
 
@@ -350,6 +352,18 @@ int main(int argc, char **argv)
         if (f) {
             fclose(f);
         }
+        /* the 286's tables beside it (<file>.cpu): where to start reading a
+         * protected-mode system's memory
+         */
+        char path[1024];
+        snprintf(path, sizeof(path), "%s.cpu", e);
+        if ((f = fopen(path, "w"))) {
+            fprintf(f, "msw %04X gdt %06X %04X idt %06X %04X ldt %04X %06X %04X tr %04X %06X %04X\n", pc.cpu.msw,
+                    (unsigned)pc.cpu.gdtr.base, pc.cpu.gdtr.limit, (unsigned)pc.cpu.idtr.base, pc.cpu.idtr.limit,
+                    pc.cpu.ldtr.sel, (unsigned)pc.cpu.ldtr.base, pc.cpu.ldtr.rhi, pc.cpu.tr.sel,
+                    (unsigned)pc.cpu.tr.base, pc.cpu.tr.rhi);
+            fclose(f);
+        }
     }
     if (wav) {
         uint32_t bytes = wav_frames * 4, rate = PC_AUDIO_HZ;
@@ -391,6 +405,17 @@ int main(int argc, char **argv)
         if (pc_dos_memory(&free_kb, &largest_kb, holder)) {
             printf("DOS: %u KB free, the largest block %u KB%s%s\n", (unsigned)free_kb, (unsigned)largest_kb,
                    holder[0] ? ", the rest held by " : "", holder);
+        }
+        if (pc_os2_memory(&free_kb, &largest_kb)) {
+            printf("OS/2: %u KB free, the largest block %u KB\n", (unsigned)free_kb, (unsigned)largest_kb);
+        } else if (pc_os2_running()) {
+            printf("OS/2: its memory arena didn't hold\n");
+        }
+        uint32_t box_kb;
+        bool waiting;
+        if (pc_os2_dos_box(&free_kb, &largest_kb, &box_kb, &waiting)) {
+            printf("OS/2's DOS box: %u KB free of %u KB, the largest block %u KB%s\n", (unsigned)free_kb,
+                   (unsigned)box_kb, (unsigned)largest_kb, waiting ? " (not started yet)" : "");
         }
         uint32_t win_total_kb;
         if (pc_windows_memory(&free_kb, &win_total_kb)) {

@@ -105,7 +105,18 @@ shared with the other projects: after another one, a full `flash`.
   moves INT 10h AH=01h's shapes from the CGA's 8-line cell onto the font:
   0607h is 0Dh-0Eh on the VGA's 16 lines, 0Bh-0Ch on the EGA's 14; a mode
   set keeps 0607h in 40:60 (AH=03h's answer) and the table's lines in
-  the CRTC (`cursor_emulated()` has the rules).
+  the CRTC (`cursor_emulated()` has the rules). Input status 0's bit 4
+  (3C2h) is the switch the misc register's clock select picks, the
+  Enhanced Color Display's 1001 (40:88's 09h, select 3 first, as IBM's EGA
+  BIOS reads them; the VGA the same, FreeVGA's "as selected by the CS
+  field"): OS/2 1.1 tells an EGA by those switches.
+- **The floppy controller's data rate** (`fdc.c`, the AT's 3F7h): a disk
+  reads only at its density's rate (360/720 KB at 250 kbps, 300 too for a
+  double-density disk; 1.2/1.44 MB at 500; 2.88 MB at 1 Mbps), else the
+  765 finds no IDs (`upd765_disk_readable()`, esp32emu), as on a real
+  one: drivers tell 720 KB from 1.44 MB that way. The BIOS's INT 13h reads
+  the images itself and leaves the rate at the disk's
+  (`fdc_bios_access()`). The XT has no rate: its disks always read.
 - **Time** is CPU clocks. A frame is the video card's (its 6845's totals at
   its dot clock: CGA 59.92 Hz, 262 lines; MDA/Hercules 49.82 Hz, 370 lines).
   The CPU runs to the next event (the timer's IRQ 0 edge, the keyboard's
@@ -265,11 +276,33 @@ shared with the other projects: after another one, a full `flash`.
   Tab5, 1157 against 1159 with 1 MB); until then the page showed DOS's
   0 KB "held by KRNL286". Right after Windows starts it may give no
   figure for a moment (the LDT not seen yet), as with 3.0.
+- **OS/2's memory** (`pc_os2_running()`, `pc_os2_memory()`,
+  `pc_os2_dos_box()`; 2026-12-03): OS/2 1.x's kernel keeps all of physical
+  memory as one chain of blocks behind 32-byte headers at multiples of 32
+  bytes ('G', flags at 2 with 1000h free, the size with the header at 8,
+  the previous and next headers' physical addresses at 0Ch and 10h, free
+  blocks also listed through 14h and 18h); a sentinel at each end ('g',
+  flags 1Dxxh and 1Bxxh, C0DEh FACEh at 4), the first in low memory (1.1:
+  7C0h, its previous itself), the last 32 bytes below the top. Found from
+  `PC_DUMP_RAM` dumps (with `.cpu`, the descriptor tables' registers: the
+  GDT holds only the running process's LDT, so the segments it lists
+  don't account for memory). The free flags and the free list agree to
+  the byte; Free RAM says "OS/2 is running: 2507 KB of 4736 KB free" at
+  the desktop (4 MB extended; 2360 with a windowed command prompt open),
+  whether the CPU is in protected mode or in the DOS box's real mode. The
+  DOS box (RMSIZE) is a block of it below 640 KB with DOS's chain inside
+  (1.1's from 23FE:0): its own row, counted as DOS's (486 KB of 496,
+  CHKDSK's "497648 bytes free"). Till the first switch to it the box
+  hasn't run (it runs only in front): its COMMAND.COM still holds what it
+  was loaded into, its PSP's parent and environment 0, and the row says
+  "not started yet". DOS's own chain search finds a stray 'M' under OS/2
+  ("0 KB free"): the OS/2 rows come first.
 - **The web page's machine card** (`status_rows()` in `main/main.c`,
   `pc_get_machine()`: plain copies of the chips' registers and the BIOS
   data area): System (CPU, clock, the 286's real or protected mode,
   instructions a second), Memory (conventional, extended, the A20 gate),
-  Free RAM, Free XMS, ROM, Screen (the card, the BIOS's mode, the picture and its
+  Free RAM (DOS's, Windows', or OS/2's and then a DOS box row), Free XMS,
+  ROM, Screen (the card, the BIOS's mode, the picture and its
   rate, page and cursor in text), Palette (the EGA's/VGA's 16 attributes
   through the DAC, mode 13h the DAC's first 16; the CGA's colours), Sound
   (the speaker's PIT channel 2, AdLib channels keyed on, the Sound
@@ -297,7 +330,8 @@ shared with the other projects: after another one, a full `flash`.
   bytes), `PC_DEBUG=<port>`, `PC_KEYS="<frame>:<hex>[:<frames>];..."`
   (a key held), `PC_FPU` (the coprocessor), `PC_PRINTER=<file>`,
   `PC_DUMP_RAM=<file>` (the PC's memory at the end: 1 MB, then the
-  extended), `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
+  extended; the 286's GDT, IDT, LDT and TR registers in `<file>.cpu`),
+  `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
   with `fsck_msdos -n` on the partition). `PC_HD` takes a folder too. Runs
   ~200x real time.
 - **Test programs** (`components/ibmpc/host/tests/*.S`, `tools/mkboot.sh
@@ -336,6 +370,9 @@ shared with the other projects: after another one, a full `flash`.
 - **The coprocessor's arithmetic**: a host harness that `#include`s x87.c
   runs add/sub/mul/div/sqrt on random and edge operands (all precision and
   rounding controls) against Python's `Fraction`, bit for bit with PE.
+- **Software online**: DOS, Windows and OS/2 programs can be found at
+  https://hobbesgram.org/ (the user, 2026-12-03); disk images of DOS,
+  Windows and OS/2 themselves in the TOSEC set (Testing, Windows 3.0).
 - **Real software**: Minix 2.0.4's i86 ROOT.MNX (padded to 1.44 MB) in A:
   and USR.MNX in B:, `=` at its monitor, `fd1` for /usr, `root`; ESC, `c0=at`,
   `boot` for its AT disk driver. GLaBIOS's 8X ROM with `PC_BIOS` (XT): its
@@ -419,6 +456,39 @@ shared with the other projects: after another one, a full `flash`.
   Blaster (A220 I7 D1): 22222 Hz auto-init" as Windows starts; About
   ~50 KB less free. That image is `WIN31.hdd` on both cards, the Pi's
   and the PC's `~/sdlemu/pc`.
+- **OS/2 1.1** (2026-12-03): the TOSEC set's only 1.1, Nokia Data Systems'
+  OEM 1.1C (seven 1.2 MB floppies; LAN Manager's three beside them), in
+  `~/Development/pc-dl/os2-2026-12-03/` (not in git): `disks/`, `pcrun.py`
+  (the Windows runner: `--a`, `--insert`, `--keys`, `--newhd`, `--keephd`),
+  `os2.hdd` (installed). Its OS2LDR loads Nokia's SCSI driver DISKN1.SYS
+  ("Unable to identify SCSI host adapter type"): `os2-1-at.img` is Disk 1
+  with DISKN1.SYS's contents replaced by the AT driver DISK01.SYS's (same
+  name). The AT, VGA, 4 MB extended, a blank 32 MB C: (`--newhd`: made
+  partitioned and FAT-formatted, so "Do not format" is right): Enters at
+  frames 2000, 2400, 2800, 3600 (do not format) and 4200; the floppy out
+  at 10500, Ctrl+Alt+Del at 11000; Disks 2-5 at 13000, 17500, 25500 and
+  33500, each with an Enter 100 frames later; Enters at 42500 (no device
+  support diskette) and 43500 (US country and keyboard), Down x5 at
+  44200-44360 and Enter at 44500 (the Microsoft serial mouse), Enters at
+  45000, 46000, 47000; "successfully installed" at ~49000, the floppy out
+  at 49300. Presentation Manager starts by ~2250 frames (EGA's driver,
+  640 x 350; Start Programs, the DOS box's icon). Its CONFIG.SYS: RMSIZE=640,
+  MEMMAN=SWAP,MOVE, PROTECTONLY=NO. Ctrl+Esc is the Task Manager (DOS
+  Command Prompt, Start Programs). No sound drivers exist for 1.x (the
+  set has none; 1.x had no multimedia). It needed two fixes: the data
+  rate (it stopped at "The system is stopped" with no message: its DISK01
+  tries 250 kbps first, and a 1.2 MB disk read at any rate was a 720 KB
+  one to it) and the EGA's switches (a black screen, the CRTC at 81 x 6:
+  input status 0 answering 1111, no EGA, its BVSCALLS programmed Nokia's
+  own display). The host's test programs, MS-DOS's floppy and Windows
+  3.0 and 3.1 the same as the build before. On the Tab5 (`OS2.hdd` on its
+  card, in C:; VGA, 4 MB): Presentation Manager within a minute of Start,
+  the page's Free RAM "OS/2 is running: 2507 KB of 4736 KB free" and the
+  DOS box "not started yet", as on the host; after Ctrl+Esc, Up, Enter and
+  CHKDSK (497648 bytes free) the DOS box row "486 KB of 496 KB", the CPU
+  in real mode, the OS/2 row still there. Its EGA driver runs our VGA's
+  frames at ~100 Hz (EGA timings on the VGA's 28 MHz clock), which
+  `pc_screen_hz()` reports as 80 (its limit): the page's speed says 125%.
 - **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
   measurement build logged each picture the presenter was handed (the
   time, the frame), Windows 3.0's disk at its DOS prompt (VGA text, 70
@@ -611,6 +681,17 @@ shared with the other projects: after another one, a full `flash`.
   16 KB, FreeCOM's loop ran at 85-100% depending on the build (where the
   functions landed); with 32 KB at 69% of core 1. Measure with real
   software too: the synthetic benchmark hardly showed it.
+- **A floppy must not read at the wrong data rate**: OS/2 1.1's DISK01
+  probes a disk at 250 kbps first and takes it for what reads; our 765
+  read at any rate, so its 1.2 MB install disks were 720 KB ones to it,
+  and it stopped at "The system is stopped" with no message. DOS never
+  noticed: it reads through INT 13h, ours, which reads the images.
+- **The EGA's switches say which display is there**: OS/2 1.1's video
+  DLL reads input status 0's bit 4 under each clock select and wanted the
+  ECD's 1001; our fixed 1 everywhere (1111: no EGA) made it program
+  Nokia's own display (the CRTC at 81 x 6, a black screen), and patching
+  the "NOKIA" string in BVSCALLS changed nothing. Answer what the
+  documented hardware answers, not a constant.
 
 ## Open items (the phases in docs/architecture.md)
 

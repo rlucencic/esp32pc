@@ -187,6 +187,8 @@ uint64_t fdc_next_event(void);
 void fdc_event(uint64_t now);
 /* A floppy went in or out of drive n (disk.c) */
 void fdc_disk_changed(int drive);
+/* The BIOS read or wrote a floppy: the data rate its own (as a real BIOS leaves it) */
+void fdc_bios_access(int drive);
 /* COM1 and its mouse (uart.c) */
 void lpt_reset(void);
 bool lpt_present(void);

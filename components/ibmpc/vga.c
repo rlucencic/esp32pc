@@ -277,7 +277,12 @@ static bool in(uint16_t port, uint8_t *val)
         }
         break;
     case 0x3C2:                     /* input status 0: the switch / the DAC's colour sense */
-        *val = 0x70 | 0x10;
+        /* the switch the clock select (misc bits 2-3) picks, 1 open: the
+           Enhanced Color Display's 1001 (40:88's 09h, as IBM's EGA BIOS reads
+           them, select 3 first). The VGA's too (FreeVGA: "the four sense
+           switches as selected by the CS field"): OS/2 1.1's video takes a
+           card answering 1111 for no EGA and programs another display */
+        *val = (uint8_t)(0x60 | ((0x09 >> ((v.r.misc >> 2) & 3)) & 1 ? 0x10 : 0));
         break;
     case 0x3C4:
         if (v.vga) {

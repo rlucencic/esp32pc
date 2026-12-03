@@ -4,8 +4,9 @@
  *
  * Ports: 3F2 the digital output register (bits 0-1 the drive selected, 2
  * the controller out of reset, 3 DMA and interrupts on, 4-7 the motors),
- * 3F4 the main status, 3F5 the data; on the AT 3F7 the data rate (written)
- * and the disk change line (bit 7, read). The images are disk.c's, sector
+ * 3F4 the main status, 3F5 the data; on the AT 3F7 the data rate (written;
+ * a disk reads only at its density's: own_rate()) and the disk change line
+ * (bit 7, read). The images are disk.c's, sector
  * by sector through upd765_disk_attach(). Programs that drive the
  * controller themselves use this; the BIOS's INT 13h reads the images
  * directly. The interrupt comes a millisecond after the controller raises
@@ -37,6 +38,36 @@ static bool raw_write(int drive, int c, int h, int r, const uint8_t *buf)
 }
 
 static const upd765_raw_t s_raw = { raw_read, raw_write };
+
+/* The data rate (3F7's: 0 500 kbps, 1 300, 2 250, 3 1 Mbps) a disk's
+ * density reads at: a real controller finds no IDs at another, which is how
+ * drivers tell a 720 KB disk from a 1.44 MB one (OS/2 1.1's tries 250 kbps
+ * first: read at any rate, every disk was a 720 KB one to it). The XT has no
+ * data rate: its disks read
+ */
+static uint8_t own_rate(const disk_t *d)
+{
+    return d->sectors >= 36 ? 3 : d->sectors >= 15 ? 0 : 2;
+}
+
+static void update_readable(void)
+{
+    for (int i = 0; i < PC_FLOPPIES; i++) {
+        const disk_t *d = &disks[i];
+        if (d->present) {
+            bool dd = own_rate(d) == 2;
+            upd765_disk_readable(i, pc.cfg.board != PC_AT || s_rate == own_rate(d) || (dd && s_rate == 1));
+        }
+    }
+}
+
+void fdc_bios_access(int drive)
+{
+    if (drive >= 0 && drive < PC_FLOPPIES && disks[drive].present && s_rate != own_rate(&disks[drive])) {
+        s_rate = own_rate(&disks[drive]);     /* as a real BIOS leaves it */
+        update_readable();
+    }
+}
 
 static int dma(bool to_memory, uint8_t *buf, int len, bool *tc)
 {
@@ -90,6 +121,7 @@ void fdc_disk_changed(int drive)
     s_changed[drive] = true;
     if (d->present) {
         upd765_disk_attach(drive, &s_raw, d->cylinders, d->heads, d->sectors, d->readonly, d->path);
+        update_readable();
     } else {
         upd765_disk_eject(drive);
     }
@@ -114,6 +146,7 @@ void fdc_reset(void)
                                disks[d].readonly, disks[d].path);
         }
     }
+    update_readable();
 }
 
 bool fdc_in(uint16_t port, uint8_t *v)
@@ -161,7 +194,8 @@ bool fdc_out(uint16_t port, uint8_t v)
         if (pc.cfg.board != PC_AT) {
             return false;
         }
-        s_rate = v & 3;             /* noted: any rate reads any of the images */
+        s_rate = v & 3;
+        update_readable();
         return true;
     default:
         return false;

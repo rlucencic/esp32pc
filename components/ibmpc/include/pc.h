@@ -207,3 +207,20 @@ bool pc_windows_holder(const char *holder);
  * Windows isn't running or its heap can't be read just then. Any task
  */
 bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb);
+/* Whether OS/2 1.x runs (its kernel's memory arena is there, whether the
+ * CPU is in protected mode or in the DOS box's real mode). Any task
+ */
+bool pc_os2_running(void);
+/* OS/2's free physical memory and its largest free block (KB), from that
+ * arena; false when OS/2 isn't running or the arena can't be read just then
+ * (being changed). Any task
+ */
+bool pc_os2_memory(uint32_t *free_kb, uint32_t *largest_kb);
+/* OS/2's DOS box (its real-mode session, RMSIZE): free memory and largest
+ * block as DOS's chain in it counts them (pc_dos_memory()'s way: CHKDSK's
+ * figure there, within a KB) and its size, KB; *waiting while its shell
+ * hasn't started (the box runs only in front: till the first switch to it,
+ * COMMAND.COM holds what it was loaded into). False without one
+ * (PROTECTONLY=YES) or while it can't be read. Any task
+ */
+bool pc_os2_dos_box(uint32_t *free_kb, uint32_t *largest_kb, uint32_t *size_kb, bool *waiting);

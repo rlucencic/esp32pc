@@ -659,8 +659,39 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
     char holder[9];
     bool windows = false;
     uint32_t win_free_kb, win_total_kb;
-    if (started && pc_dos_memory(&free_kb, &largest_kb, holder)
-        && (windows = pc_windows_holder(holder))) {
+    if (started && pc_os2_running()) {
+        /* OS/2 1.x: all of the memory is its kernel's (the DOS box's below
+         * 640 KB a block of it), DOS's chains in there not DOS's
+         */
+        unsigned all_kb = s_cfg.conv_kb + s_cfg.ext_kb;
+        if (pc_os2_memory(&free_kb, &largest_kb)) {
+            snprintf(text, sizeof(text), "OS/2 is running: %u KB of %u KB free <span class=\"dim\">(largest block "
+                     "%u KB; as its kernel's memory arena counts it, the DOS box's memory in use)</span>",
+                     (unsigned)free_kb, all_kb, (unsigned)largest_kb);
+            emu_json_row_bar(j, "Free RAM", text, 100 - (int)((uint64_t)free_kb * 100 / all_kb));
+        } else {
+            snprintf(text, sizeof(text), "OS/2 is running <span class=\"dim\">(its memory arena being changed "
+                     "just now: next time)</span>");
+            emu_json_row(j, "Free RAM", text);
+        }
+        uint32_t box_kb;
+        bool waiting;
+        if (pc_os2_dos_box(&free_kb, &largest_kb, &box_kb, &waiting) && box_kb) {
+            if (waiting) {
+                snprintf(text, sizeof(text), "%u KB, not started yet <span class=\"dim\">(it runs only in front: "
+                         "its COMMAND.COM starts with the first switch to it)</span>", (unsigned)box_kb);
+                emu_json_row(j, "DOS box", text);
+            } else {
+                int len = snprintf(text, sizeof(text), "%u KB of %u KB", (unsigned)free_kb, (unsigned)box_kb);
+                if (largest_kb < free_kb) {
+                    snprintf(text + len, sizeof(text) - (size_t)len,
+                             " <span class=\"dim\">(largest block %u KB)</span>", (unsigned)largest_kb);
+                }
+                emu_json_row_bar(j, "DOS box", text, 100 - (int)(free_kb * 100 / box_kb));
+            }
+        }
+    } else if (started && pc_dos_memory(&free_kb, &largest_kb, holder)
+               && (windows = pc_windows_holder(holder))) {
         /* Windows 3.0 or 3.1 in Standard Mode: its DOS extender took all of
          * DOS's memory (and the XMS); what's free is in Windows' own heap
          */
