@@ -660,9 +660,9 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
     bool windows = false;
     uint32_t win_free_kb, win_total_kb;
     if (started && pc_dos_memory(&free_kb, &largest_kb, holder)
-        && (windows = strcmp(holder, "DOSX") == 0)) {
-        /* Windows 3.0 in Standard Mode: its DOS extender took all of DOS's
-         * memory (and the XMS); what's free is in Windows' own heap
+        && (windows = pc_windows_holder(holder))) {
+        /* Windows 3.0 or 3.1 in Standard Mode: its DOS extender took all of
+         * DOS's memory (and the XMS); what's free is in Windows' own heap
          */
         if (pc_windows_memory(&win_free_kb, &win_total_kb)) {
             snprintf(text, sizeof(text), "Windows (Standard Mode) is running: %u KB of %u KB free "

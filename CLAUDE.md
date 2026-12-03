@@ -243,8 +243,10 @@ shared with the other projects: after another one, a full `flash`.
   looked for in the HMA and then the driver's memory, only while a device
   header named XMSXXXX0 is there; kept while it holds. Under it SMARTDRV's
   cache (1 MB of 4) and Windows' heap (all the rest) show as in use.
-- **Windows' own memory** (`pc_windows_memory()`; while DOSX holds the top
-  of DOS's memory both rows say Windows is running, Free RAM with this):
+- **Windows' own memory** (`pc_windows_memory()`; while Windows holds the
+  top of DOS's memory, `pc_windows_holder()`: 3.0's DOSX, 3.1's KRNL286
+  with DOSX's block below it, both rows say Windows is running, Free RAM
+  with this):
   KRNL286's global heap, arenas of 16 bytes before each block (byte 0 a
   signature or 0, the owner: 0 free, FFFF a sentinel; the size in
   paragraphs, flags at 5: 08 discardable; the previous and next arenas'
@@ -258,7 +260,11 @@ shared with the other projects: after another one, a full `flash`.
   About's 1236 (1 MB extended), 3754 against 3756 (4 MB, host and Tab5),
   3739 against 3743 with the Clock open; the few KB left weren't found
   (perhaps blocks marked discardable only in the handle table). Found
-  from memory dumps (`PC_DUMP_RAM`) with About open.
+  from memory dumps (`PC_DUMP_RAM`) with About open. Windows 3.1's heap is
+  the same (2026-12-03: 3664 KB against About's 3667 with 4 MB, host and
+  Tab5, 1157 against 1159 with 1 MB); until then the page showed DOS's
+  0 KB "held by KRNL286". Right after Windows starts it may give no
+  figure for a moment (the LDT not seen yet), as with 3.0.
 - **The web page's machine card** (`status_rows()` in `main/main.c`,
   `pc_get_machine()`: plain copies of the chips' registers and the BIOS
   data area): System (CPU, clock, the 286's real or protected mode,

@@ -582,13 +582,14 @@ bool pc_xms_memory(uint32_t *free_kb, uint32_t *used_kb)
     return false;
 }
 
-/* Windows 3.0 in Standard Mode: its DOS extender (DOSX, holding the top
- * of DOS's memory) took all of DOS's and the XMS driver's free memory, and
- * KRNL286 hands it out from its global heap. Its arenas: 16 bytes before
+/* Windows 3.0 and 3.1 in Standard Mode: the DOS extender took all of DOS's
+ * and the XMS driver's free memory (the top of DOS's held by DOSX in 3.0,
+ * by KRNL286 in 3.1, DOSX's block below it), and KRNL286 hands it out from
+ * its global heap (3.1's the same: 3665 KB against About's 3667). Its arenas: 16 bytes before
  * each block (a lock count or signature, the owner: 0 free, FFFF a
  * sentinel; the size in paragraphs, flags: 08 discardable; the previous
  * and next arenas' selectors, ...), linked through the LDT (each selector's
- * base the arena), the first a sentinel at the start of DOSX's block whose
+ * base the arena), the first a sentinel at the start of the top block whose
  * previous is itself, the last one whose next is itself. Windows' own free
  * memory, as its About box shows it (GetFreeSpace): the free blocks and the
  * discardable ones not locked; came within 2 KB of it (1234 against 1236
@@ -624,6 +625,11 @@ static bool win_first(uint32_t a)
     return rd16(a + 1) == 0xFFFF && rd16(a + 3) == 1 && ldt_base(rd16(a + 6), &b) && b == a;
 }
 
+bool pc_windows_holder(const char *holder)
+{
+    return strcmp(holder, "DOSX") == 0 || strcmp(holder, "KRNL286") == 0;
+}
+
 bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb)
 {
     if (pc.cfg.board != PC_AT || pc.ram == NULL) {
@@ -631,7 +637,7 @@ bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb)
     }
     uint32_t f, l;
     char holder[9];
-    if (!pc_dos_memory(&f, &l, holder) || strcmp(holder, "DOSX") != 0 || s_top_block == 0) {
+    if (!pc_dos_memory(&f, &l, holder) || !pc_windows_holder(holder) || s_top_block == 0) {
         s_win_first = 0;
         return false;
     }
