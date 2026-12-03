@@ -489,6 +489,8 @@ shared with the other projects: after another one, a full `flash`.
   in real mode, the OS/2 row still there. Its EGA driver runs our VGA's
   frames at ~100 Hz (EGA timings on the VGA's 28 MHz clock), which
   `pc_screen_hz()` reports as 80 (its limit): the page's speed says 125%.
+  That image is `OS2.hdd` on both cards, the Pi's and the PC's
+  `~/sdlemu/pc`.
 - **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
   measurement build logged each picture the presenter was handed (the
   time, the frame), Windows 3.0's disk at its DOS prompt (VGA text, 70
