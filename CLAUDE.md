@@ -404,6 +404,21 @@ shared with the other projects: after another one, a full `flash`.
   on its card, in C:; the VGA is needed: the AT's defaults have the EGA,
   where it stops with "An error occured while trying to initialize the
   VGA video adapter"). Exit Windows back to DOS.
+  The Sound Blaster (the same day, `win31sb.hdd`): Control Panel >
+  Drivers > Add > "Creative Labs Sound Blaster 1.5" (the 2.0's DSP is the
+  1.5's with more commands; Setup had copied the files: no disk asked);
+  its Setup dialog comes with nothing selected, and OK then says "The
+  port setting does not match those on the card" without touching it:
+  220 and 7 clicked with the mouse (Tab skips a radio group with none
+  checked; the host's mouse 2 pixels a mickey across, 1 down), OK,
+  Restart Now. The Ad Lib driver comes with it (`MIDI1=msadlib.drv`; a
+  MIDI Mapper icon joins Control Panel). Windows' start plays TADA.WAV
+  (1.26 s; 1.18 s recorded above the threshold) and Media Player
+  CANYON.MID on the OPL2 (`mplayer c:\windows\canyon.mid`, Space: 3.1's
+  has no `/play`). On both boards the page's Sound row shows "Sound
+  Blaster (A220 I7 D1): 22222 Hz auto-init" as Windows starts; About
+  ~50 KB less free. That image is `WIN31.hdd` on both cards, the Pi's
+  and the PC's `~/sdlemu/pc`.
 - **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
   measurement build logged each picture the presenter was handed (the
   time, the frame), Windows 3.0's disk at its DOS prompt (VGA text, 70
