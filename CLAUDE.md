@@ -374,6 +374,30 @@ shared with the other projects: after another one, a full `flash`.
   Tab5's; `~/sdlemu/pc`'s edited the same way in sdlpc): the boot clean,
   SMARTDRV's status and MEM (4 MB: 1,088K of XMS in use, 3,008K free, as
   the page's Free XMS row) and Windows as before, host and Tab5.
+- **Windows 3.1 in Standard Mode** (2026-12-03): as Windows 3.0, from
+  the same TOSEC set (its six 1.44 MB `.ima` floppies, English). In
+  `~/Development/pc-dl/win31-2026-12-03/` (not in git): `disks/` (MS-DOS
+  6.22's three and Windows' six), `dos622-fresh.hdd` (MS-DOS installed on
+  a blank 32 MB disk by the 3.0 recipe), `win31.hdd` (and Windows),
+  `pcrun.py` (3.0's runner, the floppies in `disks/`). Windows' Disk 1
+  isn't bootable ("Non-System disk"): it goes in at frame 1500, after the
+  boot from C:. Then `a:\setup` at 2000, Enter at 3200 and 4000 (Express
+  Setup), Disk 2 at 7000 and Enter; the graphical part from ~10000: the
+  name typed at 12000, Enters (held keys, `--keys`) at 13000 (to Company),
+  16000 and 19000 (confirmed); Disks 3-6 at 21000, 31000, 38000, 45000,
+  each with an Enter 100 frames later; the printers cancelled (Esc,
+  48000), C:\DOS\EDIT.COM taken as the MS-DOS Editor (Enter, 51000), the
+  tutorial skipped (S, 53000), the floppy out at 55000 and Reboot (Enter,
+  55500): `C:\>` at ~56000. Text typed in Windows stalls after 8 keys
+  (the host's typing waits for the BIOS buffer, which Windows doesn't
+  drain): Enters there go as held keys. Setup's CONFIG.SYS and
+  AUTOEXEC.BAT are clean (DOS 6.22's HIMEM and SMARTDRV kept, STACKS=9,256
+  and C:\WINDOWS on the PATH added): nothing to remove, unlike 3.0's.
+  `win` (Standard Mode on the 286 by itself): About says 1,159 KB free
+  with 1 MB extended (host), 3,667 KB with 4 MB on the Tab5 (`WIN31.hdd`
+  on its card, in C:; the VGA is needed: the AT's defaults have the EGA,
+  where it stops with "An error occured while trying to initialize the
+  VGA video adapter"). Exit Windows back to DOS.
 - **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
   measurement build logged each picture the presenter was handed (the
   time, the frame), Windows 3.0's disk at its DOS prompt (VGA text, 70
