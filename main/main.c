@@ -742,10 +742,17 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
         n += snprintf(text + n, sizeof(text) - n, "; AdLib quiet%s", (m.adlib_rhythm & 0x20) ? " (rhythm mode)" : "");
     }
     if (m.sb_playing) {
-        snprintf(text + n, sizeof(text) - n, "; Sound Blaster (A220 I7 D1): %lu Hz%s, speaker %s",
-                 (unsigned long)m.sb_rate, m.sb_auto ? " auto-init" : "", m.sb_speaker ? "on" : "off");
+        static const char *const adpcm[5] = { "", "", " 2-bit ADPCM", " 2.6-bit ADPCM", " 4-bit ADPCM" };
+        n += snprintf(text + n, sizeof(text) - n, "; Sound Blaster (A220 I7 D1): %lu Hz%s%s%s%s, speaker %s%s",
+                      (unsigned long)m.sb_rate, m.sb_high ? " high-speed" : "", m.sb_auto ? " auto-init" : "",
+                      adpcm[m.sb_adpcm <= 4 ? m.sb_adpcm : 0], m.sb_record ? " recording" : "",
+                      m.sb_speaker ? "on" : "off", m.sb_waiting ? ", waiting for DMA" : "");
     } else {
-        snprintf(text + n, sizeof(text) - n, "; Sound Blaster (A220 I7 D1) idle");
+        n += snprintf(text + n, sizeof(text) - n, "; Sound Blaster (A220 I7 D1) idle");
+    }
+    if (m.sb_uart || m.sb_midi_bytes) {
+        snprintf(text + n, sizeof(text) - n, "; MIDI%s: %lu bytes out", m.sb_uart ? " UART mode" : "",
+                 (unsigned long)m.sb_midi_bytes);
     }
     emu_json_row(j, "Sound", text);
 

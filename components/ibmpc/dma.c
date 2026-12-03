@@ -169,7 +169,9 @@ uint8_t dma_read(uint16_t port)
 void dma_write(uint16_t port, uint8_t v)
 {
     if (port < 0x10) {
+        speaker_run();              /* (the Sound Blaster's channel: its bytes so far, as it was) */
         reg_write(&s_dma[0], port, v);
+        sound_dma_changed();
     } else if (port >= 0x80 && port < 0x90) {
         s_page[port & 15] = v;
     } else if (port >= 0xC0 && port < 0xE0 && pc.cfg.board == PC_AT) {
@@ -188,6 +190,15 @@ static uint8_t *host(uint32_t addr, bool write)
         return NULL;
     }
     return (uint8_t *)(e & ~(uintptr_t)0xFFF) + (addr & 0xFFF);
+}
+
+bool dma_ready(int n)
+{
+    const controller_t *d = &s_dma[n >> 2];
+    if (n >= 4 && pc.cfg.board != PC_AT) {
+        return false;
+    }
+    return !((d->mask >> (n & 3)) & 1) && !(d->command & 0x04);
 }
 
 int dma_transfer(int n, uint8_t *buf, int len, bool to_memory, bool *tc)

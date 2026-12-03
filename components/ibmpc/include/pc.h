@@ -55,6 +55,10 @@ typedef struct {
      * can't take it now (the port is busy till it does). NULL: no LPT1.
      */
     bool (*printer)(uint8_t byte);
+    /* The Sound Blaster's MIDI out: a byte sent (DSP command 38h, or UART
+     * mode), from the emulation task. NULL: nowhere
+     */
+    void (*midi)(uint8_t byte);
     /* A coprocessor in its socket: the 8087, the AT's 287 (its errors: the
      * AT's IRQ 13, the XT's NMI)
      */
@@ -157,6 +161,12 @@ typedef struct {
     uint8_t adlib_rhythm;           /* BDh: bit 5 rhythm mode, bits 0-4 its drums */
     bool sb_playing, sb_auto, sb_speaker;
     uint32_t sb_rate;               /* the DSP's samples a second */
+    bool sb_high;                   /* high-speed mode */
+    uint8_t sb_adpcm;               /* the block's ADPCM: 4, 3 (2.6) or 2 bits; 0 PCM */
+    bool sb_record;                 /* a recording (silence) */
+    bool sb_waiting;                /* playing, but its DMA channel masked */
+    bool sb_uart;                   /* MIDI UART mode */
+    uint32_t sb_midi_bytes;         /* MIDI bytes sent since the reset */
     uint16_t com1_divisor;          /* 115200 / divisor baud */
     uint8_t com1_lcr, com1_mcr;     /* line and modem control (DTR bit 0, RTS bit 1) */
 } pc_machine_t;

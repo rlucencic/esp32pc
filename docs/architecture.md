@@ -500,6 +500,28 @@ measurements written down.
   (the built-in BIOS stays; another would be built into the firmware):
   five rows, Machine, Processor, Coprocessor, Video, Memory. Section 8's
   table is the original plan.
+- **The Sound Blaster 2.0's DSP, all of it** (2026-12-03): what DSP 2.01
+  has by Creative's programming guide beyond the playback Wolfenstein 3D
+  used. High-speed blocks (90h, 91h, 98h, 99h) take no commands; 91h and
+  99h leave the mode at their end, a reset leaves it with the time
+  constant, block size and speaker kept (a plain reset turns the speaker
+  off). MIDI: 38h's byte and UART mode (34h-37h: every byte written is
+  MIDI's till a reset), to `pc_config_t.midi` (the host's `PC_MIDI`; the
+  boards have no synthesiser: nowhere). Creative's ADPCM blocks (4, 2.6
+  and 2 bits, the reference byte) decoded instead of silent. The DSP counts
+  only the bytes its DMA channel gives: masked (or run out), it waits and
+  so does its interrupt, as on the card (detection routines that try each
+  channel got an interrupt from any before). A single-cycle block
+  programmed during auto-init follows the current block (it cut it short
+  before). 41h/42h (the SB16's rate) are gone: a 2.01 doesn't have them.
+  Checked by `host/tests/sound.S`'s six new checks on the XT and the AT
+  (the build before fails five; ADPCM's passed there on its timing alone,
+  so its decoded samples were looked for in the recording, and the rule
+  compared with DOSBox's tables on random blocks), the floppy test and
+  FreeDOS's boot as before, and Wolfenstein 3D into a game, its pictures
+  frame for frame as before and its sound but for a block's last byte (now
+  heard for its period), with the host's clock pinned (CLAUDE.md, Lessons).
+  Not yet on the boards.
 
 ## Sources
 
@@ -509,4 +531,5 @@ measurements written down.
 - [tiny386](https://github.com/hchunhui/tiny386) (BSD-3-Clause), [8086tiny](https://github.com/adriancable/8086tiny) (MIT), [FabGL](https://github.com/fdivitto/FabGL) (`src/emudevs/i8086.cpp`: MIT, based on 8086tiny), [MartyPC](https://github.com/dbalsom/martypc) (MIT)
 - [Faux86](https://github.com/jhhoward/Faux86), [Faux86-remake](https://github.com/ArnoldUK/Faux86-remake), [86Box](https://github.com/86Box/86Box) (GPL-2.0)
 - [Microsoft MS-DOS](https://github.com/microsoft/MS-DOS) (MIT)
+- Creative Labs, [Sound Blaster Series Hardware Programming Guide](https://pdos.csail.mit.edu/6.1810/2004/readings/hardware/SoundBlaster.pdf): the DSP's commands per version; [MultimediaWiki, Creative 8 bits ADPCM](https://wiki.multimedia.cx/index.php/Creative_8_bits_ADPCM): the ADPCM decoding (marked there as guessed from tests)
 - [Reconstructed IBM PC BIOS sources](https://github.com/Gawlas/IBM-PC-BIOS), [VOGONS on AT BIOS alternatives](https://www.vogons.org/viewtopic.php?p=1071938)

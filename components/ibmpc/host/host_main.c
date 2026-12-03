@@ -25,6 +25,7 @@
  *   PC_TRACE_ALL=<frame>           every instruction from that frame on (to stderr)
  *   PC_WAV=<file.wav>              the speaker's sound
  *   PC_PRINTER=<file>              LPT1's printer: what's printed, appended
+ *   PC_MIDI=<file>                 the Sound Blaster's MIDI out: the bytes sent, appended
  *   PC_FPU                         a coprocessor (the 8087, the AT's 287)
  *   PC_LOG13                       log INT 13h calls and the hard disk controller's commands
  *   PC_QUIET                       no frame summary
@@ -46,12 +47,17 @@ static long s_frame;
 static int s_trace_left;
 static uint16_t s_trace_seg, s_trace_off;
 static long s_trace_all = -1;
-static FILE *s_printer;
+static FILE *s_printer, *s_midi;
 
 static bool printer(uint8_t byte)
 {
     fputc(byte, s_printer);
     return true;
+}
+
+static void midi(uint8_t byte)
+{
+    fputc(byte, s_midi);
 }
 
 void x86_host_hook(x86_t *c);
@@ -179,6 +185,9 @@ int main(int argc, char **argv)
     s_cfg.fpu = getenv("PC_FPU") != NULL;
     if ((e = getenv("PC_PRINTER")) && (s_printer = fopen(e, "ab"))) {
         s_cfg.printer = printer;
+    }
+    if ((e = getenv("PC_MIDI")) && (s_midi = fopen(e, "ab"))) {
+        s_cfg.midi = midi;
     }
     s_cfg.page_table = calloc(X86_PAGES, sizeof(uintptr_t));
     if (!pc_init(&s_cfg)) {
@@ -364,12 +373,14 @@ int main(int argc, char **argv)
         pc_machine_t m;
         pc_get_machine(&m);
         printf("machine: %s A20 %s, BIOS mode %02Xh page %u cursor %u,%u, shift flags %02X, timer %u, speaker %u "
-               "mode %u port 61h %02X, IRQ mask %04X, AdLib keys %03X rhythm %02X, SB %s%s %u Hz speaker %s, "
-               "COM1 divisor %u LCR %02X MCR %02X, %d colours:", m.protected_mode ? "protected" : "real",
+               "mode %u port 61h %02X, IRQ mask %04X, AdLib keys %03X rhythm %02X, SB %s%s%s%s%s %u Hz speaker %s%s "
+               "MIDI %u, COM1 divisor %u LCR %02X MCR %02X, %d colours:", m.protected_mode ? "protected" : "real",
                m.a20 ? "open" : "closed", m.bios_mode, m.page, m.cursor_row, m.cursor_col, m.shift_flags,
                (unsigned)m.timer_reload, (unsigned)m.speaker_reload, m.speaker_mode, m.port61, m.irq_masked,
                m.adlib_keys, m.adlib_rhythm, m.sb_playing ? "playing" : "idle", m.sb_auto ? " auto" : "",
-               (unsigned)m.sb_rate, m.sb_speaker ? "on" : "off", m.com1_divisor, m.com1_lcr, m.com1_mcr,
+               m.sb_high ? " high-speed" : "", m.sb_adpcm ? " ADPCM" : "", m.sb_waiting ? " waiting" : "",
+               (unsigned)m.sb_rate, m.sb_speaker ? "on" : "off", m.sb_uart ? " UART" : "",
+               (unsigned)m.sb_midi_bytes, m.com1_divisor, m.com1_lcr, m.com1_mcr,
                m.palette_count);
         for (int i = 0; i < m.palette_count; i++) {
             printf(" %06X", (unsigned)m.palette[i]);

@@ -146,6 +146,8 @@ void sound_event(uint64_t now);
 int32_t sound_sample(void);
 /* The speaker's task: the AdLib's sound added to n frames from ring sample `first` */
 void sound_mix(int16_t *dst, int n, uint32_t first);
+/* The DMA controller's registers changed (after a speaker_run() before them) */
+void sound_dma_changed(void);
 
 /* ---- The AT: 8042 keyboard controller, port 61h, the clock and CMOS ---- */
 void kbc_reset(void);
@@ -176,6 +178,8 @@ void dma_write(uint16_t port, uint8_t v);
  * moved, *tc when the channel's count ran out
  */
 int dma_transfer(int n, uint8_t *buf, int len, bool to_memory, bool *tc);
+/* Whether channel n would move a byte now (not masked, the controller on) */
+bool dma_ready(int n);
 void fdc_reset(void);
 bool fdc_in(uint16_t port, uint8_t *v);
 bool fdc_out(uint16_t port, uint8_t v);

@@ -10,13 +10,22 @@
  * it reaches those samples. The chip runs at its own 49,716 Hz, resampled
  * to 44.1 kHz.
  *
- * The DSP takes its bytes from DMA as speaker.c makes each 44.1 kHz sample
- * (sound_sample()): at the time constant's rate, held between them; a
- * block's last byte raises IRQ 7 (an event wakes speaker.c for it), then
- * auto-init goes on or single-cycle stops. Direct DAC output, the speaker
- * switch, pause and continue, the version (2.01), the test register and
- * the forced interrupt as detection routines use them; recording gives
- * silence, ADPCM blocks pass at their rate without their sound.
+ * The DSP (version 2.01: Creative's "Sound Blaster Series Hardware
+ * Programming Guide" has its commands) takes its bytes from DMA as
+ * speaker.c makes each 44.1 kHz sample (sound_sample()): a sample period
+ * at the time constant's rate, held between them. Only bytes the DMA
+ * channel gives count: while it's masked (or ran out) the DSP waits, and
+ * its interrupt waits with it, as detection routines that try each channel
+ * expect. A block's last byte raises IRQ 7 (an event wakes speaker.c for
+ * it), then auto-init goes on, a single-cycle block programmed meanwhile
+ * follows, or the DSP stops. High-speed blocks (90h, 91h, 98h, 99h) take
+ * no commands till the block ends (91h, 99h) or a reset, which then leaves
+ * the time constant, block size and speaker as they were; MIDI UART mode
+ * (34h-37h) the same, its bytes for pc_config_t.midi, as 38h's. Creative's
+ * ADPCM (4, 2.6 and 2 bits a sample, after a reference byte) decoded;
+ * direct DAC output, the speaker switch, pause and continue, the version,
+ * the test register and the forced interrupt as detection routines use
+ * them; recording gives silence (no input, MIDI's neither).
  */
 #include "pc_internal.h"
 #include "emu8950.h"
@@ -165,6 +174,8 @@ void sound_mix(int16_t *dst, int n, uint32_t first)
 /* ---- The Sound Blaster's DSP ---- */
 
 enum { DSP_IDLE, DSP_SINGLE, DSP_AUTO };
+/* What a block's bytes are */
+enum { K_PCM, K_ADPCM4, K_ADPCM3, K_ADPCM2, K_SILENCE, K_RECORD };
 
 static struct {
     uint8_t cmd, need, got;         /* the command being taken, its parameter bytes */
@@ -173,16 +184,34 @@ static struct {
     int out_head, out_count;
     bool reset;                     /* 226h's bit 0 */
     int mode;                       /* playing: DSP_SINGLE or DSP_AUTO */
-    bool paused, speaker, exit_auto, silence, record;
-    uint8_t per_byte;               /* samples a byte (ADPCM: 2-4, their sound left out) */
-    uint32_t rate;                  /* samples a second */
-    uint32_t phase;                 /* x PC_AUDIO_HZ: towards the next byte */
+    uint8_t kind;                   /* the block's bytes (K_...) */
+    bool ref;                       /* its next byte is ADPCM's reference */
+    bool paused, speaker, exit_auto;
+    bool high;                      /* high-speed: no commands till the block ends (91h, 99h) or a reset */
+    bool uart;                      /* MIDI UART mode: the bytes written are MIDI's, till a reset */
+    bool next;                      /* a single-cycle block programmed during auto-init: after this one */
+    uint8_t next_kind;
+    bool next_ref;
+    uint32_t next_left;
+    uint32_t rate;                  /* sample periods a second */
+    uint32_t phase;                 /* x PC_AUDIO_HZ: towards the next sample period */
     uint32_t block;                 /* the auto-init and high-speed length (48h), bytes */
-    uint32_t left;                  /* this block's bytes */
-    uint8_t level;                  /* the last byte out */
+    uint32_t left;                  /* this block's bytes still to come from DMA */
+    uint8_t byte, byte_kind;        /* the byte being played */
+    uint8_t codes;                  /* its samples still to come */
+    bool ending;                    /* the last block's last sample played: back to the middle */
+    uint8_t level;                  /* the DAC's */
+    uint8_t step;                   /* ADPCM's (0-3; 0-4 for 2.6 bits, 0-5 for 2) */
     uint8_t test;
     bool irq;
+    uint32_t midi_bytes;            /* MIDI bytes sent (the machine card) */
 } d;
+
+/* A byte's samples (sample periods) */
+static unsigned samples_of(uint8_t kind)
+{
+    return kind == K_ADPCM4 ? 2 : kind == K_ADPCM3 ? 3 : kind == K_ADPCM2 ? 4 : 1;
+}
 
 static void dsp_answer(uint8_t v)
 {
@@ -197,59 +226,172 @@ static void dsp_irq(void)
     pic_irq(SB_IRQ, true);
 }
 
+static void midi_out(uint8_t v)
+{
+    d.midi_bytes++;
+    if (pc.cfg.midi) {
+        pc.cfg.midi(v);
+    }
+}
+
 /* The current block's end, for the event */
 static void wake_for_block(void)
 {
     pc_schedule(sound_next_event());
 }
 
-static void dsp_start(int mode, uint32_t bytes, bool silence, uint8_t per_byte, bool record)
+static void dsp_start(int mode, uint8_t kind, uint32_t bytes, bool ref, bool high)
 {
     speaker_run();                  /* (what came before at the old settings) */
+    if (d.mode == DSP_AUTO && mode == DSP_SINGLE && kind != K_SILENCE && !high) {
+        /* "The DSP will, at the end of the current block transfer, exit
+         * auto-init mode and process the new DMA mode I/O command"
+         */
+        d.next = true;
+        d.next_kind = kind;
+        d.next_ref = ref;
+        d.next_left = bytes;
+        return;
+    }
     d.mode = mode;
+    d.kind = kind;
     d.left = bytes;
-    d.silence = silence;
-    d.per_byte = per_byte;
-    d.record = record;
+    d.ref = ref;
+    d.high = high;
+    d.next = false;
     d.paused = false;
     d.exit_auto = false;
+    d.ending = false;
+    d.codes = 0;
     d.phase = 0;
     wake_for_block();
 }
 
-/* A byte's time: from DMA (or none: silence), the block's end */
-static void dsp_byte(void)
+/* A block's last byte came: the interrupt, and what follows */
+static void dsp_block_end(void)
 {
-    if (d.record) {
-        uint8_t b = 0x80;
-        bool tc;
-        dma_transfer(SB_DMA, &b, 1, true, &tc);
-    } else if (!d.silence) {
-        uint8_t b;
-        bool tc;
-        if (dma_transfer(SB_DMA, &b, 1, false, &tc) == 1) {
-            d.level = d.per_byte == 1 ? b : 0x80;
-        }
+    dsp_irq();
+    if (d.next) {
+        d.next = false;
+        d.mode = DSP_SINGLE;
+        d.kind = d.next_kind;
+        d.ref = d.next_ref;
+        d.left = d.next_left;
+    } else if (d.mode == DSP_AUTO && !d.exit_auto) {
+        d.left = d.block;
+    } else {
+        d.mode = DSP_IDLE;
+        d.high = false;             /* (91h, 99h: high-speed mode ends with its block) */
+    }
+}
+
+/* The block's next byte, at the start of its first sample period; false
+ * while the DMA channel doesn't give it (masked, or its count ran out)
+ */
+static bool dsp_fetch(void)
+{
+    uint8_t b = 0x80;               /* (a verify transfer moves nothing) */
+    bool tc;
+    if (d.kind == K_SILENCE) {
+        d.level = 0x80;
+    } else if (dma_transfer(SB_DMA, &b, 1, d.kind == K_RECORD, &tc) == 0) {
+        return false;
+    }
+    if (d.ref) {
+        d.ref = false;              /* the reference: the level to start from */
+        d.level = b;
+        d.step = 0;
+        d.codes = 0;
+    } else {
+        d.byte = b;
+        d.byte_kind = d.kind;
+        d.codes = (uint8_t)samples_of(d.kind);
     }
     if (--d.left == 0) {
-        dsp_irq();
-        if (d.mode == DSP_AUTO && !d.exit_auto) {
-            d.left = d.block;
-            wake_for_block();
-        } else {
-            d.mode = DSP_IDLE;
-            d.level = 0x80;
+        dsp_block_end();
+    }
+    return true;
+}
+
+/* Creative's ADPCM: a code's top bit the sign, the rest a magnitude m
+ * that the step scales (m, 2m + 1, 4m + 2, 8m + 4, ...: (2m + 1) x 2^step
+ * / 2; 2.6 bits' fifth step 5(2m + 1)), clamped to the DAC's range; the
+ * step goes up after a code at the top magnitudes, down after a 0. The
+ * steps as DOSBox decodes them (its behaviour, not its code; MultimediaWiki's
+ * "Creative 8 bits ADPCM" is a rougher guess); not compared with a card.
+ */
+static void adpcm(unsigned code, unsigned bits, unsigned top, unsigned max_step)
+{
+    unsigned m = code & ((1u << (bits - 1)) - 1);
+    unsigned twice = bits == 3 && d.step == 4 ? 10u : 1u << d.step;     /* twice the step */
+    int delta = (int)(((2u * m + 1u) * twice) >> 1);
+    int v = (int)d.level + ((code >> (bits - 1)) & 1 ? -delta : delta);
+    d.level = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    if (m >= top) {
+        if (d.step < max_step) {
+            d.step++;
         }
+    } else if (m == 0 && d.step > 0) {
+        d.step--;
+    }
+}
+
+/* The byte's next sample: codes from its top bits down; 2.6 bits are two
+ * of 3 and one of 2 (a 3-bit code with its low bit 0)
+ */
+static void dsp_code(void)
+{
+    unsigned b = d.byte, k = samples_of(d.byte_kind) - d.codes;
+    switch (d.byte_kind) {
+    case K_PCM:
+        d.level = d.byte;
+        break;
+    case K_ADPCM4:
+        adpcm(k == 0 ? b >> 4 : b & 15, 4, 5, 3);
+        break;
+    case K_ADPCM3:
+        adpcm(k == 0 ? b >> 5 : k == 1 ? (b >> 2) & 7 : (b & 3) << 1, 3, 3, 4);
+        break;
+    case K_ADPCM2:
+        adpcm((b >> (6 - 2 * k)) & 3, 2, 1, 5);
+        break;
+    default:                        /* silence, recording: the level as it is */
+        break;
+    }
+    d.codes--;
+}
+
+/* One sample period */
+static void dsp_period(void)
+{
+    if (d.codes == 0) {
+        if (d.mode == DSP_IDLE) {
+            d.ending = false;
+            d.level = 0x80;
+            return;
+        }
+        if (!dsp_fetch()) {
+            return;                 /* waiting for the DMA */
+        }
+        if (d.codes == 0 && d.mode != DSP_IDLE && !dsp_fetch()) {
+            return;                 /* (the reference byte has no sample of its own) */
+        }
+    }
+    if (d.codes) {
+        dsp_code();
+    }
+    if (d.mode == DSP_IDLE && d.codes == 0) {
+        d.ending = true;
     }
 }
 
 int32_t sound_sample(void)
 {
-    if (d.mode != DSP_IDLE && !d.paused && d.rate) {
-        d.phase += d.rate / d.per_byte;
-        while (d.phase >= PC_AUDIO_HZ && d.mode != DSP_IDLE) {
+    if ((d.mode != DSP_IDLE || d.codes || d.ending) && !d.paused && !d.reset && d.rate) {
+        d.phase += d.rate;
+        while (d.phase >= PC_AUDIO_HZ) {
             d.phase -= PC_AUDIO_HZ;
-            dsp_byte();
+            dsp_period();
         }
     }
     return d.speaker ? ((int32_t)d.level - 0x80) * SB_LEVEL : 0;
@@ -268,49 +410,68 @@ static void dsp_command(void)
         d.level = d.param[0];
         break;
     case 0x14:                      /* 8-bit single-cycle DMA out */
-        dsp_start(DSP_SINGLE, length(), false, 1, false);
+        dsp_start(DSP_SINGLE, K_PCM, length(), false, false);
         break;
     case 0x16: case 0x17:           /* 2-bit ADPCM (17h: with its reference byte) */
-        dsp_start(DSP_SINGLE, length(), false, 4, false);
+        dsp_start(DSP_SINGLE, K_ADPCM2, length(), d.cmd == 0x17, false);
         break;
     case 0x74: case 0x75:           /* 4-bit ADPCM */
-        dsp_start(DSP_SINGLE, length(), false, 2, false);
+        dsp_start(DSP_SINGLE, K_ADPCM4, length(), d.cmd == 0x75, false);
         break;
     case 0x76: case 0x77:           /* 2.6-bit ADPCM */
-        dsp_start(DSP_SINGLE, length(), false, 3, false);
+        dsp_start(DSP_SINGLE, K_ADPCM3, length(), d.cmd == 0x77, false);
         break;
     case 0x1C:                      /* 8-bit auto-init DMA out */
-    case 0x90:                      /* (high speed) */
-        dsp_start(DSP_AUTO, d.block, false, 1, false);
+        dsp_start(DSP_AUTO, K_PCM, d.block, false, false);
         break;
-    case 0x91:                      /* high speed single-cycle */
-        dsp_start(DSP_SINGLE, d.block, false, 1, false);
+    case 0x1F:                      /* ADPCM auto-init, from a reference byte */
+        dsp_start(DSP_AUTO, K_ADPCM2, d.block, true, false);
         break;
-    case 0x1F: case 0x7D: case 0x7F:        /* ADPCM auto-init */
-        dsp_start(DSP_AUTO, d.block, false, d.cmd == 0x7D ? 2 : d.cmd == 0x7F ? 3 : 4, false);
+    case 0x7D:
+        dsp_start(DSP_AUTO, K_ADPCM4, d.block, true, false);
+        break;
+    case 0x7F:
+        dsp_start(DSP_AUTO, K_ADPCM3, d.block, true, false);
+        break;
+    case 0x90:                      /* high speed: auto-init and single-cycle, out and in */
+        dsp_start(DSP_AUTO, K_PCM, d.block, false, true);
+        break;
+    case 0x91:
+        dsp_start(DSP_SINGLE, K_PCM, d.block, false, true);
+        break;
+    case 0x98:
+        dsp_start(DSP_AUTO, K_RECORD, d.block, false, true);
+        break;
+    case 0x99:
+        dsp_start(DSP_SINGLE, K_RECORD, d.block, false, true);
         break;
     case 0x20:                      /* direct ADC: silence */
         dsp_answer(0x80);
         break;
     case 0x24:                      /* 8-bit single-cycle DMA in: silence */
-        dsp_start(DSP_SINGLE, length(), false, 1, true);
+        dsp_start(DSP_SINGLE, K_RECORD, length(), false, false);
         break;
-    case 0x2C: case 0x98: case 0x99:        /* auto-init (high speed) DMA in */
-        dsp_start(d.cmd == 0x99 ? DSP_SINGLE : DSP_AUTO, d.block, false, 1, true);
+    case 0x2C:                      /* auto-init DMA in */
+        dsp_start(DSP_AUTO, K_RECORD, d.block, false, false);
+        break;
+    case 0x30:                      /* MIDI in, polling and interrupt mode: nothing comes */
+    case 0x31:
+        break;
+    case 0x34: case 0x35: case 0x36: case 0x37:     /* MIDI UART mode (with time stamps) */
+        d.uart = true;
+        break;
+    case 0x38:                      /* a MIDI byte out */
+        midi_out(d.param[0]);
         break;
     case 0x40:                      /* the time constant */
         speaker_run();
         d.rate = 1000000u / (256u - d.param[0]);
         break;
-    case 0x41: case 0x42:           /* (the SB16's rate: taken as it is) */
-        speaker_run();
-        d.rate = (uint32_t)(d.param[0] << 8 | d.param[1]);
-        break;
     case 0x48:                      /* the block length */
         d.block = length();
         break;
     case 0x80:                      /* silence, then the interrupt */
-        dsp_start(DSP_SINGLE, length(), true, 1, false);
+        dsp_start(DSP_SINGLE, K_SILENCE, length(), false, false);
         break;
     case 0xD0:                      /* pause */
         speaker_run();
@@ -351,7 +512,7 @@ static void dsp_command(void)
     case 0xF8:
         dsp_answer(0x00);
         break;
-    default:                        /* MIDI and the rest: taken, nothing done */
+    default:                        /* not 2.01's (41h, 42h, Bxh, Cxh are the SB16's): taken, nothing done */
         break;
     }
 }
@@ -361,7 +522,7 @@ static uint8_t params(uint8_t cmd)
     switch (cmd) {
     case 0x10: case 0x38: case 0x40: case 0xE0: case 0xE2: case 0xE4:
         return 1;
-    case 0x14: case 0x16: case 0x17: case 0x24: case 0x41: case 0x42: case 0x48:
+    case 0x14: case 0x16: case 0x17: case 0x24: case 0x48:
     case 0x74: case 0x75: case 0x76: case 0x77: case 0x80:
         return 2;
     default:
@@ -371,6 +532,16 @@ static uint8_t params(uint8_t cmd)
 
 static void dsp_write(uint8_t v)
 {
+    if (d.reset) {
+        return;
+    }
+    if (d.uart) {
+        midi_out(v);
+        return;
+    }
+    if (d.high) {
+        return;                     /* "In high-speed mode, the DSP will not accept any other commands" */
+    }
     if (d.need) {
         d.param[d.got++] = v;
         if (d.got == d.need) {
@@ -387,27 +558,45 @@ static void dsp_write(uint8_t v)
     }
 }
 
+/* The reset's end. From high-speed or MIDI UART mode it ends that mode and
+ * "restores all the DSP parameters to their states prior to entering" it:
+ * the time constant, the block size and the speaker stay
+ */
 static void dsp_reset(void)
 {
     speaker_run();
-    uint32_t rate = d.rate ? d.rate : 11025;
+    bool keep = d.high || d.uart;
+    uint32_t rate = d.rate ? d.rate : 11025, block = d.block, midi = d.midi_bytes;
+    bool speaker = d.speaker;
     memset(&d, 0, sizeof(d));
     d.rate = rate;
+    d.block = keep ? block : 0x800;
+    d.speaker = keep && speaker;
+    d.midi_bytes = midi;
     d.level = 0x80;
-    d.block = 0x800;
-    d.per_byte = 1;
     pic_irq(SB_IRQ, false);
 }
 
 uint64_t sound_next_event(void)
 {
-    if (d.mode == DSP_IDLE || d.paused || d.rate == 0) {
+    if (d.mode == DSP_IDLE || d.paused || d.reset || d.rate == 0 || d.left == 0) {
         return NEVER;
     }
-    /* the output samples till the block's last byte */
-    uint64_t need = (uint64_t)d.left * PC_AUDIO_HZ;
-    uint32_t per = d.rate / d.per_byte;
-    uint64_t samples = need > d.phase ? (need - d.phase + per - 1) / per : 1;
+    if (d.kind != K_SILENCE && !dma_ready(SB_DMA)) {
+        return NEVER;               /* waiting for the DMA (its writes wake this) */
+    }
+    /* the sample periods till the block's last byte: after the byte
+     * playing, a byte's samples each (the reference byte comes with the
+     * first one)
+     */
+    uint64_t per = samples_of(d.kind), periods;
+    if (d.ref) {
+        periods = d.codes + 1u + (d.left > 1 ? (uint64_t)(d.left - 2) * per : 0);
+    } else {
+        periods = d.codes + 1u + (uint64_t)(d.left - 1) * per;
+    }
+    uint64_t need = periods * PC_AUDIO_HZ;
+    uint64_t samples = need > d.phase ? (need - d.phase + d.rate - 1) / d.rate : 1;
     return speaker_clock_after((uint32_t)(samples < 0x7FFFFFFF ? samples : 0x7FFFFFFF));
 }
 
@@ -416,6 +605,14 @@ void sound_event(uint64_t now)
     if (now >= sound_next_event()) {
         speaker_run();
     }
+}
+
+/* The DMA controller's registers changed (dma.c, after speaker_run()): a
+ * channel unmasked lets a waiting DSP go on
+ */
+void sound_dma_changed(void)
+{
+    wake_for_block();
 }
 
 /* ---- Ports ---- */
@@ -474,8 +671,9 @@ bool sound_out(uint16_t port, uint8_t v)
         return false;
     }
     switch (port - SB_BASE) {
-    case 0x06:                      /* reset: 1 then 0, then AAh to read */
+    case 0x06:                      /* reset: 1 (the DSP stops) then 0, then AAh to read */
         if ((v & 1) && !d.reset) {
+            speaker_run();
             d.reset = true;
         } else if (!(v & 1) && d.reset) {
             dsp_reset();
@@ -502,6 +700,12 @@ void sound_state(pc_machine_t *m)
     m->sb_auto = d.mode == DSP_AUTO;
     m->sb_speaker = d.speaker;
     m->sb_rate = d.rate;
+    m->sb_high = d.high;
+    m->sb_adpcm = d.kind == K_ADPCM4 ? 4 : d.kind == K_ADPCM3 ? 3 : d.kind == K_ADPCM2 ? 2 : 0;
+    m->sb_record = d.kind == K_RECORD;
+    m->sb_waiting = m->sb_playing && d.kind != K_SILENCE && !dma_ready(SB_DMA);
+    m->sb_uart = d.uart;
+    m->sb_midi_bytes = d.midi_bytes;
 }
 
 void sound_reset(void)
@@ -517,5 +721,7 @@ void sound_reset(void)
     memset(&o, 0, sizeof(o));
     queue(0x100, 0);                /* the chip's reset, in turn */
     d.rate = 0;
+    d.uart = d.high = false;        /* (a power-on's reset: everything to its defaults) */
+    d.midi_bytes = 0;
     dsp_reset();
 }

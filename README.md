@@ -143,7 +143,8 @@ x86 core.
   Okazaki's emu8950) at 388h, as games find it (its timers), and the Sound
   Blaster 2.0's DSP at 220h with its DMA and interrupt
   (`SET BLASTER=A220 I7 D1 T3`): music and digitised effects, as in
-  Wolfenstein 3D.
+  Wolfenstein 3D; its high-speed mode, Creative's ADPCM and its MIDI
+  commands too.
 - **The coprocessor**: an 8087 beside the XT's 8088 or a 287 beside the
   AT's 286 (on or off on the setup screen): every instruction, 80-bit values kept exactly in moves, integer
   and BCD conversions, the arithmetic exact to the last bit, exceptions
@@ -178,7 +179,8 @@ the VGA too); the Tab5's 12 MHz 286 70-84%.
 ## Not there
 
 No 386: programs that need one (DOS/4GW games, Windows 3.1's enhanced
-mode) won't start. No Sound Blaster Pro or 16, no MIDI, no network; the
+mode) won't start. No Sound Blaster Pro or 16, no MIDI synthesiser (the Sound
+Blaster's MIDI port sends to nothing), no network; the
 folder drives are read only. Copy-protected floppies need more of the 765's track-level
 behaviour than is emulated. Timing is per instruction, not per bus cycle:
 demos that count cycles won't look right. The plan and the reasons for

@@ -60,7 +60,7 @@ shared with the other projects: after another one, a full `flash`.
 | `hdc.c` | The AT's hard disk controller: the WD1003's task file as IDE drives answer it (1F0h-1F7h, 3F6h, IRQ 14; CHS and LBA, multiple, identify) |
 | `uart.c` | COM1 (an 8250 at 3F8h, IRQ 4) and a Microsoft mouse on it (`pc_mouse()`) |
 | `lpt.c` | LPT1 (378h-37Ah, the printer adapter's registers) when `pc_config_t.printer` takes the bytes |
-| `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`) |
+| `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
 | `speaker.c` | The PC speaker: each 44.1 kHz sample the share of its time the cone was pushed (port 61h bit 1 and channel 2's output, the square wave worked out), caught up when the timer or port 61h change and at the frame's end; a high pass; the BIOS's bell |
 | `video.c`, `video.h` | Timing from the card's totals, the picture copies (the part of the card's memory a picture shows), registers changed mid-picture (applied per line), drawing's lock |
 | `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC) |
@@ -145,9 +145,19 @@ shared with the other projects: after another one, a full `flash`.
   through a ring stamped with the sound's sample position, and its timers
   and status (how games find it: timer 1, then C0h) are worked out on the
   emulation's time. It rests after a second of silence. The Sound
-  Blaster's DSP takes DMA bytes as the 44.1 kHz samples are made (its
-  rate's share of each), single-cycle and auto-init blocks with their IRQ
-  7, the speaker on/off, version 2.01, the forced interrupt.
+  Blaster's DSP (version 2.01, every command Creative's programming guide
+  gives it) takes DMA bytes as the 44.1 kHz samples are made (a sample
+  period at the time constant's rate), single-cycle and auto-init blocks
+  with their IRQ 7; only bytes the DMA channel gives count (masked, the
+  DSP and its interrupt wait); a single-cycle block programmed during
+  auto-init follows the current block; high-speed blocks (90h, 91h, 98h,
+  99h) and MIDI UART mode (34h-37h) take no commands, and a reset ends
+  them keeping the time constant, block size and speaker (a plain reset
+  turns the speaker off); MIDI bytes (38h, UART mode) go to
+  `pc_config_t.midi` (the boards: nowhere, no synthesiser); Creative's
+  ADPCM (4, 2.6, 2 bits after a reference byte) decoded with the steps
+  DOSBox has (m, 2m + 1, 4m + 2, ...; not compared with a card); the
+  speaker on/off, the forced interrupt; recording gives silence.
   `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY` and the component's linker
   fragment put emu8950's tables in PSRAM (its allocations too, through
   wrappers): 9.7 KB of internal RAM back.
@@ -261,7 +271,8 @@ shared with the other projects: after another one, a full `flash`.
   `PC_SHOTS="<frame>,..."`, `PC_NEW_HD=<path>:<MB>`,
   `PC_NEW_FLOPPY=<path>:<KB>`, `PC_TRACE=<seg>:<off>[:n]`,
   `PC_TRACE_ALL=<frame>`, `PC_LOG13` (INT 13h calls, the disk controller's
-  commands), `PC_WAV=<file>`, `PC_DEBUG=<port>`, `PC_KEYS="<frame>:<hex>[:<frames>];..."`
+  commands), `PC_WAV=<file>`, `PC_MIDI=<file>` (the Sound Blaster's MIDI
+  bytes), `PC_DEBUG=<port>`, `PC_KEYS="<frame>:<hex>[:<frames>];..."`
   (a key held), `PC_FPU` (the coprocessor), `PC_PRINTER=<file>`,
   `PC_DUMP_RAM=<file>` (the PC's memory at the end: 1 MB, then the
   extended), `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
@@ -273,7 +284,9 @@ shared with the other projects: after another one, a full `flash`.
   `pm` (protected mode, ends back in real mode through a triple fault),
   `pm89` (INT 15h AH=89h), `hdc` (needs a hard disk), `mouse` (with
   `PC_MOUSE`), `sound` (AdLib timer and note, the DSP's reset, version,
-  DMA blocks and IRQs; with `PC_WAV`), `fpu` (with `PC_FPU`: 27 checks on
+  DMA blocks and IRQs; DSP 2.01's rules: a masked channel's wait, single
+  after auto-init, high-speed blocks and their reset, MIDI UART mode,
+  ADPCM blocks; with `PC_WAV` and `PC_MIDI`: F8 E1 90 3C 7F; 1100 frames), `fpu` (with `PC_FPU`: 27 checks on
   the AT's 287 or the XT's 8087, ending with the control word and the BAD
   count). They run on the boards too (upload, insert, `r`).
 - **Disk images of files**: `node pcfiles.js` through a small wrapper
@@ -491,6 +504,14 @@ shared with the other projects: after another one, a full `flash`.
   Windows running the DOS extender owns all of it (and all the XMS, its
   heap: About says 3756K free). Now the shell's block counts free and the
   holder is named.
+- **Host runs aren't repeatable: the clock is the computer's**: `rtc.c`
+  and `bios.c` take `time(NULL)`, DOS's tick count starts from it, and
+  Wolfenstein 3D seeds its random numbers from that. Two runs of one build
+  parted after 53 s (a guard's shout ~1 ms sooner), which first looked
+  like the Sound Blaster change under test (2026-12-03). Compare builds
+  with `time()` pinned: an `LD_PRELOAD` shim (`time_t time(time_t *t)`
+  returning a constant, `gcc -shared -fPIC`); then the same build gives
+  the same pictures and sound every time.
 - **The S3's instruction cache is its limit for BIOS-heavy code**: with
   16 KB, FreeCOM's loop ran at 85-100% depending on the build (where the
   functions landed); with 32 KB at 69% of core 1. Measure with real
@@ -510,6 +531,9 @@ shared with the other projects: after another one, a full `flash`.
   setup screen's coprocessor buttons by touch, printing from a real
   program beyond DOS's PRN.
 - The MaTouch runs Wolfenstein 3D at 83-93% (core 1 at its limit).
+- The Sound Blaster's high-speed and MIDI UART modes, ADPCM and the DMA
+  wait (2026-12-03): checked on the host; both boards' firmware built,
+  not flashed yet (no board was attached).
 - The folder drives are read only; the coprocessor's transcendental
   functions have the doubles' 53 bits; no Sound Blaster Pro or 16, no MPU-401; the 765's
   track-level copy protection.
