@@ -113,9 +113,16 @@ int pc_screen_hz(void)
     if (s_card == NULL || s_geo.lines == 0) {
         return 60;
     }
+    /* The card's own rate, unclamped: the frames are this long whatever it
+     * is (the cards' geometry() keeps it within ~9-470 Hz), and the runtime
+     * works out the speed from it and paces by it without a speaker
+     * (sdlpc). OS/2 1.1's EGA driver on the VGA runs at 101 Hz (EGA timings
+     * on its 28 MHz clock): capped at 80, the page said 125% and sdlpc ran
+     * the PC at 80%
+     */
     uint32_t per_frame = (uint32_t)s_geo.dots_line * (uint32_t)s_geo.lines;
     int hz = (int)((s_geo.dot_hz + per_frame / 2) / per_frame);
-    return hz < 40 ? 40 : hz > 80 ? 80 : hz;
+    return hz > 0 ? hz : 60;
 }
 
 /* ---- The 6845 ---- */

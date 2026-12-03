@@ -486,10 +486,12 @@ shared with the other projects: after another one, a full `flash`.
   the page's Free RAM "OS/2 is running: 2507 KB of 4736 KB free" and the
   DOS box "not started yet", as on the host; after Ctrl+Esc, Up, Enter and
   CHKDSK (497648 bytes free) the DOS box row "486 KB of 496 KB", the CPU
-  in real mode, the OS/2 row still there. Its EGA driver runs our VGA's
-  frames at ~100 Hz (EGA timings on the VGA's 28 MHz clock), which
-  `pc_screen_hz()` reports as 80 (its limit): the page's speed says 125%.
-  That image is `OS2.hdd` on both cards, the Pi's and the PC's
+  in real mode, the OS/2 row still there. Its EGA driver runs our VGA at
+  101 Hz (EGA timings on the VGA's 28 MHz clock); `pc_screen_hz()`
+  reported at most 80, so the page said 125% (and sdlpc, paced by that
+  rate, ran the PC at 80%): unclamped since, 100% at 101 Hz on both
+  boards. On the MaTouch (2 MB extended) PM in ~30 s, 459 KB of 2688 KB
+  free. That image is `OS2.hdd` on both cards, the Pi's and the PC's
   `~/sdlemu/pc`.
 - **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
   measurement build logged each picture the presenter was handed (the
