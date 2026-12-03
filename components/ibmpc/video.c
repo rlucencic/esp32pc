@@ -262,12 +262,37 @@ void video_reset(void)
 
 /* ---- Pictures ---- */
 
+/* The frame count's bits the blinking shows: the cursor every 8 frames (16
+ * on the VGA, vga.c), characters every 16
+ */
+static uint32_t blink_bits(const picture_t *p)
+{
+    return p->type == PC_VGA ? 0x10u : 0x18u;
+}
+
+/* Frames in ~40 ms: the copies' pace with line keys (2 at 50 Hz, 3 at 60
+ * and 70: as often as the presenter looked without them)
+ */
+static uint32_t frames_40ms(void)
+{
+    return (uint32_t)(pc_screen_hz() + 24) / 25;
+}
+
+static uint32_t s_since_copy;
+
 static void queue_copy(void)
 {
-    /* Only the frame before the presenter's next picture (copying each
-     * would take the memory from the emulation for nothing)
-     */
-    if (pc.cfg.picture_ready) {
+    if (pc.cfg.picture_ready && pc.cfg.line_keys) {
+        /* Every ~40 ms (the presenter looks after every frame: the
+         * blinking needs no copy, pc_screen_signature())
+         */
+        if (++s_since_copy < frames_40ms()) {
+            return;
+        }
+    } else if (pc.cfg.picture_ready) {
+        /* Only the frame before the presenter's next picture (copying each
+         * would take the memory from the emulation for nothing)
+         */
         s_since_taken++;
         if (__atomic_exchange_n(&s_taken, 0, __ATOMIC_ACQUIRE)) {
             s_interval = (s_interval * 3 + (s_since_taken << 4)) / 4;
@@ -289,6 +314,7 @@ static void queue_copy(void)
     s_frames[f].pic = s_now;
     s_copying = f;
     s_copied = true;
+    s_since_copy = 0;
     __atomic_fetch_or(&s_state, COPYING, __ATOMIC_RELEASE);
     if (pc.cfg.picture_ready) {
         pc.cfg.picture_ready();
@@ -315,6 +341,7 @@ void video_frame_end(void)
     }
     s_changes = 0;
     s_now.frame = pc.frames;
+    s_now.blink = pc.frames;
     s_now.width = s_geo.width;
     s_now.height = s_geo.height;
     queue_copy();
@@ -385,8 +412,12 @@ void pc_copy_picture(void)
         }
         h = (h ^ (uint32_t)p->width) * 0x01000193u;
         h = (h ^ (uint32_t)p->height) * 0x01000193u;
-        /* blinking: the cursor every 8 frames, characters every 16 (text) */
-        h = (h ^ ((p->frame >> 3) & 3)) * 0x01000193u;
+        /* blinking (text; with line keys added as the picture is handed
+         * over)
+         */
+        if (!pc.cfg.line_keys) {
+            h = (h ^ (p->blink & blink_bits(p))) * 0x01000193u;
+        }
         p->signature = h;
     } else {
         p->valid = false;
@@ -421,11 +452,51 @@ uint32_t pc_screen_signature(void)
         return 0;
     }
     uint32_t st = __atomic_load_n(&s_state, __ATOMIC_ACQUIRE), want;
+    if (pc.cfg.line_keys) {
+        /* A changed copy handed over at once after a quiet spell, else
+         * ~40 ms after the last one (each copy's, at most); the blinking
+         * from the frame count now, so it changes on its frame (the
+         * presenter looks after every frame) and needs no copy
+         */
+        const picture_t *latest = &s_frames[LATEST(st)].pic, *shown = &s_frames[PINNED(st)].pic;
+        if (LATEST(st) != PINNED(st) && latest->valid &&
+            (!shown->valid ||
+             (latest->signature != shown->signature && latest->frame - shown->frame >= frames_40ms()))) {
+            do {
+                want = (st & ~(3u << 2)) | LATEST(st) << 2;
+            } while (!__atomic_compare_exchange_n(&s_state, &st, want, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+        }
+        frame_t *fr = &s_frames[PINNED(__atomic_load_n(&s_state, __ATOMIC_ACQUIRE))];   /* (the presenter's) */
+        uint32_t blink = __atomic_load_n(&pc.frames, __ATOMIC_RELAXED);
+        fr->pic.blink = blink;
+        return (fr->pic.signature ^ (blink & blink_bits(&fr->pic))) * 0x01000193u;
+    }
     do {
         want = (st & ~(3u << 2)) | LATEST(st) << 2;
     } while (!__atomic_compare_exchange_n(&s_state, &st, want, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
     __atomic_store_n(&s_taken, 1, __ATOMIC_RELEASE);
     return s_frames[LATEST(st)].pic.signature;
+}
+
+/* The presenter's line keys: the line as drawn, hashed (each step's top
+ * half folded back: a multiply carries bits only upwards). A collision is
+ * put right by the presenter's audit, every 2 s
+ */
+uint32_t pc_line_key(int y)
+{
+    static uint16_t line[1024];
+    int w, h;
+    pc_screen_size(&w, &h);
+    if (y < 0 || y >= h || w > 1024) {
+        return 0;
+    }
+    pc_render_line_rgb565(y, line);
+    uint32_t k = 0x811C9DC5u;
+    for (int x = 0; x + 1 < w; x += 2) {
+        k = (k ^ (line[x] | (uint32_t)line[x + 1] << 16)) * 0x01000193u;
+        k ^= k >> 16;
+    }
+    return k ? k : 1;
 }
 
 static void render_line(int y, uint16_t *dst);
@@ -462,13 +533,15 @@ static PC_DRAW_HOT void render_line(int y, uint16_t *dst)
          */
         picture_t *at = &s_pics->at;
         static const picture_t *at_of;
-        static uint32_t at_frame, at_signature;
+        static uint32_t at_frame, at_blink, at_signature;
         static int at_y;
-        if (at_of != p || at_frame != p->frame || at_signature != p->signature || y < at_y) {
+        if (at_of != p || at_frame != p->frame || at_blink != p->blink || at_signature != p->signature ||
+            y < at_y) {
             *at = *p;
             at->applied = 0;
             at_of = p;
             at_frame = p->frame;
+            at_blink = p->blink;
             at_signature = p->signature;
         }
         at_y = y;

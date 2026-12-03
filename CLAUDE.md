@@ -62,7 +62,7 @@ shared with the other projects: after another one, a full `flash`.
 | `lpt.c` | LPT1 (378h-37Ah, the printer adapter's registers) when `pc_config_t.printer` takes the bytes |
 | `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
 | `speaker.c` | The PC speaker: each 44.1 kHz sample the share of its time the cone was pushed (port 61h bit 1 and channel 2's output, the square wave worked out), caught up when the timer or port 61h change and at the frame's end; a high pass; the BIOS's bell |
-| `video.c`, `video.h` | Timing from the card's totals, the picture copies (the part of the card's memory a picture shows), registers changed mid-picture (applied per line), drawing's lock |
+| `video.c`, `video.h` | Timing from the card's totals, the picture copies (the part of the card's memory a picture shows), registers changed mid-picture (applied per line), drawing's lock, the presenter's line keys and the blinking's phase (the boards) |
 | `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC) |
 | `bios.c`, `bios_video.c`, `bios_vga.c`, `bios_disk.c`, `bios_kbd.c` | The built-in BIOS: the ROM (IBM's entry points, tables, the 8x8 font), POST, INT 10h (CGA/MDA, and the EGA's and VGA's with their video ROM at C0000h), 13h, 14h, 15h, 09h/16h and the rest; a real BIOS's option ROMs |
 | `disk.c` | Floppy and hard disk images, blank formatted ones |
@@ -136,7 +136,18 @@ shared with the other projects: after another one, a full `flash`.
 - **Pictures** (`video.c`): esp32arc's picture copies: at each frame's end
   the registers are noted and the card's memory copied on core 0 (`picture`
   task) with a hash as the signature (copied and hashed in one pass);
-  three copies, only the frame before the presenter's next picture.
+  three copies. On the boards (`pc_config_t.line_keys`, since 2026-12-03)
+  the presenter has line keys (`pc_line_key()`: the line drawn from the
+  picture it holds, hashed) and looks after every frame: a copy every ~40
+  ms (`frames_40ms()`: 3 frames at 70 Hz), handed over at once after a
+  quiet spell, else ~40 ms after the last one, and the blinking taken from
+  the frame count as the presenter asks (`picture_t.blink`), not from the
+  copy: it changes on its frame without a copy. sdlpc and the host: the
+  frame before the presenter's next picture, the blinking as copied.
+  Blinking: the cursor every 8 frames (the 6845's 1/16 of the field
+  rate: CGA, MDA, Hercules, EGA), every 16 on the VGA (FreeVGA: "changes
+  every 16 vertical frames", 1.875 blinks a second at 60 Hz), characters
+  every 16 (vertical sync / 32).
 - **The EGA's and VGA's planar memory** (`vga.c`): the CPU's bus callbacks
   are the card's own (`pc_reset()` puts `video_read_fn`/`video_write_fn`
   into `cpu.bus`), and `remap()` works out fast paths: write mode 0 with
@@ -363,6 +374,19 @@ shared with the other projects: after another one, a full `flash`.
   Tab5's; `~/sdlemu/pc`'s edited the same way in sdlpc): the boot clean,
   SMARTDRV's status and MEM (4 MB: 1,088K of XMS in use, 3,008K free, as
   the page's Free XMS row) and Windows as before, host and Tab5.
+- **The cursor's blinking on the boards** (2026-12-03, TODO 1): a
+  measurement build logged each picture the presenter was handed (the
+  time, the frame), Windows 3.0's disk at its DOS prompt (VGA text, 70
+  Hz), 15-20 s each. Before: the cursor on 304 ± 229 ms (64-854) on the
+  Tab5, 174 ± 147 ms on the MaTouch, the pictures 3 to 42 frames apart.
+  With line keys and the blinking taken as handed over: the changes 8
+  frames apart (127 of 131), then with the VGA's 16 every 228.3 ± 6.3 ms
+  (Tab5) and 228.5 ± 12.0 ms (MaTouch; one 290/163 pair, the presenter's
+  2 s audit) against 228.6. Cores at the prompt as before (Tab5 16-22% /
+  47%, MaTouch 24-40% / 75%). The host's test programs (herc, cgasplit,
+  vga, ega) and the DOS boot the same as the build before, but for the
+  VGA's cursor phase; on the Tab5 Windows 3.0 started and exited to DOS.
+  (`tools/mkboot.sh` on Linux: `LLVM=/usr/lib/llvm-18/bin`.)
 - **FreeDOS 1.3**'s floppy edition (`144m/x86BOOT.img`, GPL, from
   ibiblio.org) boots to its installer on the 8088 in ~100 s of emulated time
   (its 39 KB SETUP.BAT read line by line from the floppy: a real XT is that
@@ -449,6 +473,16 @@ shared with the other projects: after another one, a full `flash`.
 - **Drawing runs on more than one task** (the presenter, the console's
   screenshots, the debugger): its state between lines (the VGA's line
   buffer, the per-picture caches) needs `render_lock`.
+- **The cursor blinked irregularly on the boards** (TODO 1, 2026-12-03):
+  without line keys the presenter looked every 40 ms plus its drawing
+  (~61 ms on the Tab5, ~91 ms on the MaTouch), and the copy made for that
+  look was often frames stale or missing: at a DOS prompt the cursor
+  stayed on 64-854 ms (Tab5) where 114 were due. Line keys with copies
+  each frame steadied it but put the MaTouch's core 0 at 67% for 32 KB a
+  frame: the blinking's phase is taken as the presenter asks instead, the
+  copies stay every ~40 ms. Then it blinked at the right pace for the
+  code, and the user found it too fast: the VGA's cursor changes every 16
+  frames, not 8 (FreeVGA), so it had always been twice too fast.
 - **Ports 70h/71h are in the 60h-7Fh block**: the decode sent them to the
   keyboard controller, unnoticed while only the BIOS (in C) read the CMOS.
 - **Real BIOSes test the chips**: GLaBIOS wanted DMA channel 0 to count

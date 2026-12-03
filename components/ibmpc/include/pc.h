@@ -46,6 +46,15 @@ typedef struct {
      * another calls pc_copy_picture() (NULL: it's copied right away)
      */
     void (*picture_ready)(void);
+    /* The presenter looks after every frame through pc_line_key() (the
+     * boards): pictures are copied every ~40 ms, a changed one handed over
+     * at once after a quiet spell, else ~40 ms after the last, and the
+     * blinking (the cursor every 8 frames) follows the frame count as the
+     * presenter asks, so it shows on its frame. False: copied for the
+     * presenter's next look, which comes every 40 ms or so, with the
+     * blinking as copied
+     */
+    bool line_keys;
     /* Drawing from more than one task (the presenter, a screenshot, the
      * debugger): taken around each line, as the drawing keeps state
      * between lines (NULL: one task draws)
@@ -78,6 +87,11 @@ void pc_screen_size(int *width, int *height);
 int pc_screen_hz(void);
 uint32_t pc_screen_signature(void);
 void pc_render_line_rgb565(int y, uint16_t *dst);
+/* A key for line y of the picture the last pc_screen_signature() handed
+ * over: the line as drawn, hashed (the presenter's line keys, with
+ * pc_config_t.line_keys)
+ */
+uint32_t pc_line_key(int y);
 /* Copy the frame pc_config_t.picture_ready announced (another task) */
 void pc_copy_picture(void);
 

@@ -180,6 +180,7 @@ static bool start(void)
         xTaskCreatePinnedToCore(copier_task, "picture", 3072, NULL, 6, &s_copier, 0);
     }
     s_cfg.picture_ready = s_copier ? picture_ready : NULL;
+    s_cfg.line_keys = s_copier != NULL;     /* (the presenter calls pc_line_key()) */
     if (s_render_mutex == NULL) {
         s_render_mutex = xSemaphoreCreateMutex();
     }
@@ -895,6 +896,7 @@ static const emu_machine_t machine = {
     .screen_mode = screen_mode,
     .screen_signature = pc_screen_signature,
     .render_line = pc_render_line_rgb565,
+    .line_key = pc_line_key,            /* (with s_cfg.line_keys: each frame looked at) */
     .audio_hz = PC_AUDIO_HZ,
     .audio_enable = pc_audio_enable,
     .audio_render = pc_audio_render,

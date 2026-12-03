@@ -559,8 +559,12 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
     }
     uint32_t cursor = (uint32_t)(c[0x0E] << 8 | c[0x0F]);
     int cs = c[0x0A] & 0x1F, ce = c[0x0B] & 0x1F;
-    bool cursor_on = !(c[0x0A] & 0x20) && (p->frame & 8) && rs >= cs && rs <= ce;
-    bool blink_off = (p->frame & 16) != 0;
+    /* the cursor changes every 16 frames on the VGA (FreeVGA: 1.875 blinks a
+     * second at 60 Hz), every 8 on the EGA (the 6845's 1/16 of the field
+     * rate, as the CGA's); characters every 16 on both
+     */
+    bool cursor_on = !(c[0x0A] & 0x20) && (p->blink & (vga ? 16 : 8)) && rs >= cs && rs <= ce;
+    bool blink_off = (p->blink & 16) != 0;
     /* (the 256 colours worked out once a picture and its changes so far) */
     static uint16_t pal256[256];
     static uint32_t pal256_signature;

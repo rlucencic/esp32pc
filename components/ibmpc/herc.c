@@ -149,9 +149,9 @@ static void render(const picture_t *p, const uint8_t *vram, int y, uint16_t *dst
     uint32_t ma = (uint32_t)((r[12] << 8) | r[13]) + (uint32_t)row * r[1];
     uint32_t cursor = (uint32_t)((r[14] << 8) | r[15]) & 0x3FFF;
     int cs = r[10] & 0x1F, ce = r[11] & 0x1F;
-    bool cursor_on = ((r[10] >> 5) & 3) != 1 && (p->frame & 8);
+    bool cursor_on = ((r[10] >> 5) & 3) != 1 && (p->blink & 8);
     bool in_cursor = cs <= ce ? (ra >= cs && ra <= ce) : (ra >= cs || ra <= ce);
-    bool blink_off = (a->mode & 0x20) && (p->frame & 16);
+    bool blink_off = (a->mode & 0x20) && (p->blink & 16);
     uint16_t *o = dst;
     for (int c = 0; c < cols; c++) {
         uint32_t m = (ma + (uint32_t)c) & 0x3FFF;

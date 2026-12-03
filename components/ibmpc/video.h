@@ -33,7 +33,9 @@ typedef struct {
     pc_video_t type;
     adapter_t regs;                 /* as the frame began */
     vga_regs_t vga;                 /* (the EGA and VGA) */
-    uint32_t frame;                 /* the frame counter (blinking) */
+    uint32_t frame;                 /* the frame counter as it was copied */
+    uint32_t blink;                 /* the frame count blinking follows: the copy's, or with
+                                     * line keys the count as the picture was handed over */
     int width, height;
     uint32_t signature;
     int changes;
