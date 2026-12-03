@@ -336,6 +336,39 @@ static int char_height(void)
     return bda16(0x85);
 }
 
+/* The cursor's lines for a shape given as INT 10h AH=01h's CX (CH the
+ * start, CL the end) on `height`-line characters: the EGA's and VGA's
+ * cursor emulation, as IBM's BIOSes have it. A shape meant for the CGA's
+ * 8-line cell moves onto the font's (Windows 3.0 sets mode 3 and then
+ * CX=0607h on its way out: as given, lines 06h-07h cross the middle of a
+ * 16-line cell).
+ *   - shapes ending in the cell's top half (end 0-3), a start below the
+ *     end, values with bits 5-7 (the off and skew bits): as given
+ *   - 1-3 lines: as tall, ending on the cell's next-to-last line (its last
+ *     under 14 lines): 0607h is 0Dh-0Eh with 16 lines (the VGA's mode 3),
+ *     0Bh-0Ch with 14 (the EGA's), 06h-07h with 8; those stay themselves
+ *   - taller: to the cell's last line, from the same start if it is 0-2 (a
+ *     block), else from the cell's middle (a half block)
+ */
+static uint16_t cursor_emulated(uint16_t shape, int height)
+{
+    int start = shape >> 8, end = shape & 0xFF;
+    if (((start | end) & 0xE0) || end < 4 || start > end || height < 4) {
+        return shape;
+    }
+    if (end > start + 2) {
+        return (uint16_t)((start <= 2 ? start : height / 2) << 8 | (height - 1));
+    }
+    int last = height >= 14 ? height - 2 : height - 1;
+    return (uint16_t)((last - (end - start)) << 8 | last);
+}
+
+/* The emulation is on while 40:87 bit 0 is clear (AH=12h BL=34h) */
+static bool cursor_emulation(void)
+{
+    return !(*bda(0x87) & 0x01);
+}
+
 /* The text modes' scan lines for the next mode set (AH=12h BL=30h): 0 200, 1 350, 2 400 */
 static int s_scan_lines = 2;
 
@@ -526,8 +559,6 @@ void bios_vga_mode(int m)
     set_bda16(0x4C, (uint16_t)(t[3] | t[4] << 8));
     set_bda16(0x4E, 0);
     memset(bda(0x50), 0, 16);
-    uint8_t cs = (uint8_t)(height - 3), ce = (uint8_t)(height - 2);
-    set_bda16(0x60, text ? (uint16_t)(cs << 8 | ce) : 0);
     *bda(0x62) = 0;
     set_bda16(0x63, crtc_port());
     static const uint8_t cga_mode[8] = { 0x2C, 0x28, 0x2D, 0x29, 0x2A, 0x2E, 0x1E, 0x29 };
@@ -535,15 +566,22 @@ void bios_vga_mode(int m)
     *bda(0x66) = m == 6 ? 0x3F : 0x30;
     *bda(0x84) = t[1];
     set_bda16(0x85, (uint16_t)height);
-    *bda(0x87) = 0x60;              /* 256 KB, the card active, colour */
+    /* 256 KB, the card active, colour; bit 0 (the cursor emulation off) kept */
+    *bda(0x87) = (uint8_t)(0x60 | (*bda(0x87) & 0x01));
     *bda(0x88) = 0x09;              /* the Enhanced Color Display's switches */
     *bda(0x89) = (uint8_t)(is_vga() ? (0x01 | (s_scan_lines == 2 ? 0x10 : 0) | (s_scan_lines == 0 ? 0x80 : 0)) : 0);
     *bda(0x8A) = is_vga() ? 0x08 : 0;
     set_bda16(0xA8, ROM_SAVE);
     set_bda16(0xAA, 0xC000);
+    /* the cursor: the CGA's underline (the MDA's in mode 7) onto the font,
+       its lines the table's; 40:60 keeps the shape as given, as IBM's BIOSes
+       do (AH=03h's 0607h), or the lines with the emulation off */
+    set_bda16(0x60, 0);
     if (text) {
-        crtc(10, cs);
-        crtc(11, ce);
+        uint16_t shape = m == 7 ? 0x0B0C : 0x0607, lines = cursor_emulated(shape, height);
+        set_bda16(0x60, cursor_emulation() ? shape : lines);
+        crtc(10, (uint8_t)(lines >> 8));
+        crtc(11, (uint8_t)lines);
     }
     crtc(14, 0);
     crtc(15, 0);
@@ -1206,11 +1244,16 @@ void bios_vga_int10(x86_t *c)
     case 0x00:
         bios_vga_mode(al);
         break;
-    case 0x01:
-        set_bda16(0x60, c->r.w[X86_CX]);
-        crtc(10, R_CH(c));
-        crtc(11, R_CL(c));
+    case 0x01: {
+        uint16_t lines = c->r.w[X86_CX];
+        set_bda16(0x60, lines);
+        if (cursor_emulation() && text_mode()) {
+            lines = cursor_emulated(lines, char_height());
+        }
+        crtc(10, (uint8_t)(lines >> 8));
+        crtc(11, (uint8_t)lines);
         break;
+    }
     case 0x02:
         set_cursor(page, R_DH(c), R_DL(c));
         break;
@@ -1311,7 +1354,13 @@ void bios_vga_int10(x86_t *c)
                 R_AL(c) = 0x12;
             }
             break;
-        case 0x20: case 0x31: case 0x32: case 0x33: case 0x34: case 0x35: case 0x36:
+        case 0x34:                  /* the cursor emulation: AL 0 on, 1 off */
+            if (al <= 1) {
+                *bda(0x87) = (uint8_t)((*bda(0x87) & ~0x01) | al);
+            }
+            R_AL(c) = 0x12;
+            break;
+        case 0x20: case 0x31: case 0x32: case 0x33: case 0x35: case 0x36:
             R_AL(c) = 0x12;
             break;
         default:

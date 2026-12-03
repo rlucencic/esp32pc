@@ -100,7 +100,12 @@ shared with the other projects: after another one, a full `flash`.
   memory callbacks), drawn from the CRTC/sequencer/attribute registers as
   the hardware generates the picture (split screen, panning, doubling,
   word/byte/doubleword modes). Their BIOS (`bios_vga.c`) programs modes
-  from the cards' 64-byte parameter tables in its own video ROM.
+  from the cards' 64-byte parameter tables in its own video ROM. Its
+  cursor emulation (IBM's: 40:87 bit 0 clear, AH=12h BL=34h switches it)
+  moves INT 10h AH=01h's shapes from the CGA's 8-line cell onto the font:
+  0607h is 0Dh-0Eh on the VGA's 16 lines, 0Bh-0Ch on the EGA's 14; a mode
+  set keeps 0607h in 40:60 (AH=03h's answer) and the table's lines in
+  the CRTC (`cursor_emulated()` has the rules).
 - **Time** is CPU clocks. A frame is the video card's (its 6845's totals at
   its dot clock: CGA 59.92 Hz, 262 lines; MDA/Hercules 49.82 Hz, 370 lines).
   The CPU runs to the next event (the timer's IRQ 0 edge, the keyboard's
@@ -282,7 +287,9 @@ shared with the other projects: after another one, a full `flash`.
   IN.S OUT.img` makes a boot floppy; each line prints OK or BAD): `fdc`,
   `queue`, `herc`, `cgasplit`, `vga` and `ega` (a key between stages),
   `pm` (protected mode, ends back in real mode through a triple fault),
-  `pm89` (INT 15h AH=89h), `hdc` (needs a hard disk), `mouse` (with
+  `pm89` (INT 15h AH=89h), `cursor` (the VGA BIOS's cursor emulation:
+  shapes set through AH=01h, the CRTC read back; the VGA only, the EGA's
+  cursor registers being write-only), `hdc` (needs a hard disk), `mouse` (with
   `PC_MOUSE`), `sound` (AdLib timer and note, the DSP's reset, version,
   DMA blocks and IRQs; DSP 2.01's rules: a masked channel's wait, single
   after auto-init, high-speed blocks and their reset, MIDI UART mode,
@@ -512,6 +519,15 @@ shared with the other projects: after another one, a full `flash`.
   with `time()` pinned: an `LD_PRELOAD` shim (`time_t time(time_t *t)`
   returning a constant, `gcc -shared -fPIC`); then the same build gives
   the same pictures and sound every time.
+- **Windows 3.0 leaves the cursor the CGA's way**: on its way out it sets
+  mode 3 and then INT 10h AH=01h CX=0607h, the CGA's underline, counting
+  on the VGA BIOS's cursor emulation to move it to the cell's bottom. Our
+  BIOS wrote 06h-07h to the CRTC as given, and the cursor crossed the
+  letters' middle from then on (the user saw it high in the cell,
+  2026-12-02; MS-DOS's own prompt was right: it sets no shape). A trace of
+  the CRTC's 0Ah/0Bh writes with INT 10h's registers found it; the
+  emulation is in now, and `tests/cursor.S` fails 7 of its 16 lines
+  without it.
 - **The S3's instruction cache is its limit for BIOS-heavy code**: with
   16 KB, FreeCOM's loop ran at 85-100% depending on the build (where the
   functions landed); with 32 KB at 69% of core 1. Measure with real

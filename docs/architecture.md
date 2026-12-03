@@ -522,6 +522,17 @@ measurements written down.
   frame for frame as before and its sound but for a block's last byte (now
   heard for its period), with the host's clock pinned (CLAUDE.md, Lessons).
   Not yet on the boards.
+- **The text cursor's place in the cell** (2026-12-03): the VGA and EGA
+  BIOS's cursor emulation (IBM's, 40:87 bit 0 clear; AH=12h BL=34h turns
+  it off and on): INT 10h AH=01h's shapes for the CGA's 8-line cell moved
+  onto the font, so Windows 3.0's CX=0607h after its exit is lines 0Dh-0Eh
+  on the VGA again, not 06h-07h across the letters. A mode set keeps
+  0607h in 40:60 as IBM's BIOSes do, and its 8-line text modes get lines
+  06h-07h (05h-06h before). Checked by `host/tests/cursor.S` (16 lines,
+  7 BAD with the old BIOS), MS-DOS 6.22's prompt by picture on the VGA
+  (lines 13-14 of 16), EGA (11-12 of 14), CGA (6-7 of 8) and Hercules
+  (11-12 of 14), and Windows 3.0's exit on the VGA (13-14). Not yet on the
+  boards.
 
 ## Sources
 
