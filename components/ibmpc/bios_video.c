@@ -325,11 +325,11 @@ void bios_teletype(uint8_t ch, uint8_t color)
 
 static void write_string(x86_t *c)
 {
-    uint8_t flags = c->r.b[0], page = c->r.b[7], attr = c->r.b[6];
-    uint16_t count = c->r.w[X86_CX];
+    uint8_t flags = R_AL(c), page = R_BH(c), attr = R_BL(c);
+    uint16_t count = X86_REG16(c, X86_CX);
     uint16_t saved = bda16(0x50 + page * 2);
-    uint32_t src = c->seg[X86_ES].base + c->r.w[X86_BP];
-    set_cursor(page, c->r.b[5], c->r.b[4]);
+    uint32_t src = c->seg[X86_ES].base + X86_REG16(c, X86_BP);
+    set_cursor(page, R_DH(c), R_DL(c));
     int active = *bda(0x62);
     *bda(0x62) = page;
     for (uint16_t i = 0; i < count; i++) {
@@ -403,26 +403,26 @@ void bios_int10(x86_t *c)
         bios_vga_int10(c);
         return;
     }
-    uint8_t ah = c->r.b[1], al = c->r.b[0], bh = c->r.b[7], bl = c->r.b[6];
+    uint8_t ah = R_AH(c), al = R_AL(c), bh = R_BH(c), bl = R_BL(c);
     int page = bh & 7;
     switch (ah) {
     case 0x00:
         bios_video_mode(al);
         break;
     case 0x01:                      /* the cursor's lines: CH start, CL end */
-        set_bda16(0x60, c->r.w[X86_CX]);
-        crtc(10, c->r.b[3]);
-        crtc(11, c->r.b[2]);
+        set_bda16(0x60, X86_REG16(c, X86_CX));
+        crtc(10, R_CH(c));
+        crtc(11, R_CL(c));
         break;
     case 0x02:
-        set_cursor(page, c->r.b[5], c->r.b[4]);
+        set_cursor(page, R_DH(c), R_DL(c));
         break;
     case 0x03:
-        c->r.w[X86_DX] = bda16(0x50 + page * 2);
-        c->r.w[X86_CX] = bda16(0x60);
+        X86_REG16(c, X86_DX) = bda16(0x50 + page * 2);
+        X86_REG16(c, X86_CX) = bda16(0x60);
         break;
     case 0x04:                      /* light pen: not triggered */
-        c->r.b[1] = 0;
+        R_AH(c) = 0;
         break;
     case 0x05: {                    /* the active page */
         int pages = mode() == 7 ? 1 : mode() <= 1 ? 8 : mode() <= 3 ? 4 : 1;
@@ -439,23 +439,23 @@ void bios_int10(x86_t *c)
     case 0x06:
     case 0x07:
         /* AL lines, BH the blank's attribute, CH/CL to DH/DL */
-        scroll(ah == 0x06, al, bh, c->r.b[3], c->r.b[2], c->r.b[5], c->r.b[4]);
+        scroll(ah == 0x06, al, bh, R_CH(c), R_CL(c), R_DH(c), R_DL(c));
         break;
     case 0x08:
         if (text_mode()) {
             uint16_t pos = bda16(0x50 + page * 2);
             const uint8_t *p = cell(page, pos >> 8, pos & 0xFF);
-            c->r.b[0] = p[0];
-            c->r.b[1] = p[1];
+            R_AL(c) = p[0];
+            R_AH(c) = p[1];
         } else {
             uint16_t pos = bda16(0x50);
-            c->r.b[0] = gfx_read_char(pos >> 8, pos & 0xFF);
-            c->r.b[1] = 0;
+            R_AL(c) = gfx_read_char(pos >> 8, pos & 0xFF);
+            R_AH(c) = 0;
         }
         break;
     case 0x09:
     case 0x0A:
-        write_chars(text_mode() ? page : 0, al, bl, ah == 0x09 || !text_mode(), c->r.w[X86_CX]);
+        write_chars(text_mode() ? page : 0, al, bl, ah == 0x09 || !text_mode(), X86_REG16(c, X86_CX));
         break;
     case 0x0B:                      /* the CGA's colour select */
         if (pc.cfg.video == PC_CGA) {
@@ -471,19 +471,19 @@ void bios_int10(x86_t *c)
         break;
     case 0x0C:
         if (!text_mode()) {
-            pixel_write(c->r.w[X86_CX], c->r.w[X86_DX], al);
+            pixel_write(X86_REG16(c, X86_CX), X86_REG16(c, X86_DX), al);
         }
         break;
     case 0x0D:
-        c->r.b[0] = text_mode() ? 0 : pixel_read(c->r.w[X86_CX], c->r.w[X86_DX]);
+        R_AL(c) = text_mode() ? 0 : pixel_read(X86_REG16(c, X86_CX), X86_REG16(c, X86_DX));
         break;
     case 0x0E:
         bios_teletype(al, bl);
         break;
     case 0x0F:
-        c->r.b[0] = (uint8_t)mode();
-        c->r.b[1] = (uint8_t)columns();
-        c->r.b[7] = *bda(0x62);
+        R_AL(c) = (uint8_t)mode();
+        R_AH(c) = (uint8_t)columns();
+        R_BH(c) = *bda(0x62);
         break;
     case 0x13:
         write_string(c);

@@ -276,7 +276,7 @@ void bios_int16(x86_t *c)
     case 0x10:
         while (buffer_get(&key, true)) {
             if (ah == 0x10 || old_key(&key)) {
-                c->r.w[X86_AX] = key;
+                X86_REG16(c, X86_AX) = key;
                 bios_wait_result(c, false);
                 return;
             }
@@ -287,7 +287,7 @@ void bios_int16(x86_t *c)
     case 0x11:
         while (buffer_get(&key, false)) {
             if (ah == 0x11 || old_key(&key)) {
-                c->r.w[X86_AX] = key;
+                X86_REG16(c, X86_AX) = key;
                 bios_return_zf(c, false);
                 bios_wait_result(c, false);
                 return;
@@ -305,7 +305,7 @@ void bios_int16(x86_t *c)
         R_AH(c) = (uint8_t)((*bda(0x18) & 0x73) | (*bda(0x17) & CTRL ? 0x01 : 0) | (*bda(0x17) & ALT ? 0x02 : 0));
         break;
     case 0x05:                      /* put a key in the buffer */
-        R_AL(c) = buffer_put(c->r.w[X86_CX]) ? 0 : 1;
+        R_AL(c) = buffer_put(X86_REG16(c, X86_CX)) ? 0 : 1;
         break;
     default:
         break;

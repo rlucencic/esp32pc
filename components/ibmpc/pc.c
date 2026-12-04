@@ -264,17 +264,28 @@ bool pc_init(const pc_config_t *cfg)
     pc_reset();
 #if EMUDBG_ENABLED
     s_dbg_cpu = (emudbg_cpu_t){
-        .name = cfg->cpu == X86_80286 ? "80286" : cfg->cpu == X86_8086 ? "8086" : "8088",
+        .name = pc_cpu_name(cfg->cpu),
         .arch = &emudbg_arch_x86,
         .core = &pc.cpu,
     };
     emudbg_set_machine(&s_dbg_machine);
 #endif
     PC_LOG("%s, %s at %u.%02u MHz, %u KB%s", cfg->board == PC_AT ? "PC/AT" : "PC/XT",
-           cfg->cpu == X86_80286 ? "80286" : cfg->cpu == X86_8086 ? "8086" : "8088",
+           pc_cpu_name(cfg->cpu),
            (unsigned)(cfg->cpu_hz / 1000000), (unsigned)(cfg->cpu_hz / 10000 % 100), cfg->conv_kb,
            cfg->board == PC_AT ? " + extended" : "");
     return true;
+}
+
+const char *pc_cpu_name(x86_model_t cpu)
+{
+    switch (cpu) {
+    case X86_8088: return "8088";
+    case X86_8086: return "8086";
+    case X86_80286: return "80286";
+    case X86_80386: return "80386";
+    default: return "80386SX";
+    }
 }
 
 void pc_reset(void)

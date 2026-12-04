@@ -84,9 +84,9 @@ void x86_host_hook(x86_t *c)
         }
         x86_disassemble_bytes(c->model, bytes, ip, text, sizeof(text));
         fprintf(stderr, "%04X:%04X  %-28s AX=%04X BX=%04X CX=%04X DX=%04X SP=%04X BP=%04X SI=%04X DI=%04X "
-                "DS=%04X ES=%04X SS=%04X F=%04X\n", cs, ip, text, c->r.w[X86_AX], c->r.w[X86_BX],
-                c->r.w[X86_CX], c->r.w[X86_DX], c->r.w[X86_SP], c->r.w[X86_BP], c->r.w[X86_SI],
-                c->r.w[X86_DI], c->seg[X86_DS].sel, c->seg[X86_ES].sel, c->seg[X86_SS].sel,
+                "DS=%04X ES=%04X SS=%04X F=%04X\n", cs, ip, text, X86_REG16(c, X86_AX), X86_REG16(c, X86_BX),
+                X86_REG16(c, X86_CX), X86_REG16(c, X86_DX), X86_REG16(c, X86_SP), X86_REG16(c, X86_BP), X86_REG16(c, X86_SI),
+                X86_REG16(c, X86_DI), c->seg[X86_DS].sel, c->seg[X86_ES].sel, c->seg[X86_SS].sel,
                 x86_get_flags(c));
         if (s_trace_left > 0) {
             s_trace_left--;
@@ -157,7 +157,7 @@ int main(int argc, char **argv)
     s_cfg.cpu_hz = s_cfg.cpu == X86_8086 ? 8000000 : 4772727;
     if (getenv("PC_MACHINE") && !strcmp(getenv("PC_MACHINE"), "at")) {
         s_cfg.board = PC_AT;
-        s_cfg.cpu = X86_80286;
+        s_cfg.cpu = getenv("PC_CPU") && !strcmp(getenv("PC_CPU"), "386") ? X86_80386 : X86_80286;
         s_cfg.cpu_hz = (uint32_t)(getenv("PC_MHZ") ? atoi(getenv("PC_MHZ")) : 6) * 1000000;
         s_cfg.ext_kb = getenv("PC_EXT") ? (uint32_t)atoi(getenv("PC_EXT")) : 1024;
     }

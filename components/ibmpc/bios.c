@@ -165,7 +165,7 @@ static void hd_boot(x86_t *c)
     for (int i = 0; i < PC_HARD_DISKS; i++) {
         if (disks[PC_FLOPPIES + i].present && disk_read(PC_FLOPPIES + i, 0, 1, pc.ram + 0x7C00) &&
             pc.ram[0x7DFE] == 0x55 && pc.ram[0x7DFF] == 0xAA) {
-            c->r.b[4] = 0x80;       /* DL */
+            R_DL(c) = 0x80;       /* DL */
             x86_load_seg(c, X86_CS, 0x0000);
             c->ip = 0x7C00;
             c->flags |= X86_IF;
@@ -304,7 +304,7 @@ void bios_init(void)
 
 static void flags_word(x86_t *c, uint16_t bit, bool on)
 {
-    uint32_t a = c->seg[X86_SS].base + (uint16_t)(c->r.w[X86_SP] + 4);
+    uint32_t a = c->seg[X86_SS].base + (uint16_t)(X86_REG16(c, X86_SP) + 4);
     uint16_t f = x86_read16(c, a);
     x86_write16(c, a, on ? (uint16_t)(f | bit) : (uint16_t)(f & ~bit));
 }
@@ -378,7 +378,7 @@ static void post(x86_t *c)
             for (int r = X86_DI; r >= X86_AX; r--) {
                 uint16_t v = POP16();
                 if (r != X86_SP) {
-                    c->r.w[r] = v;          /* POPA: SP's word skipped */
+                    X86_REG16(c, r) = v;      /* POPA: SP's word skipped */
                 }
             }
             uint16_t ip = POP16();
@@ -387,7 +387,7 @@ static void post(x86_t *c)
 #undef POP16
             x86_load_seg(c, X86_DS, ds);
             x86_load_seg(c, X86_ES, es);
-            c->r.w[X86_SP] = sp;
+            X86_REG16(c, X86_SP) = sp;
             x86_load_seg(c, X86_CS, cs);
             c->ip = ip;
             x86_set_flags(c, flags);        /* IRET */
@@ -514,7 +514,7 @@ static void post(x86_t *c)
 
     /* Its stack, as IBM's */
     x86_load_seg(c, X86_SS, 0x0030);
-    c->r.w[X86_SP] = 0x0100;
+    X86_REG16(c, X86_SP) = 0x0100;
     x86_load_seg(c, X86_DS, 0x0040);
     x86_load_seg(c, X86_ES, 0x0000);
 
@@ -525,7 +525,7 @@ static void post(x86_t *c)
         }
         snprintf(line, sizeof(line), "esp32pc BIOS   %s, %s at %u.%02u MHz, %u KB%s\r\n\r\n",
                  at ? "PC/AT" : "PC/XT",
-                 pc.cfg.cpu == X86_80286 ? "80286" : pc.cfg.cpu == X86_8086 ? "8086" : "8088",
+                 pc_cpu_name(pc.cfg.cpu),
                  (unsigned)(pc.cfg.cpu_hz / 1000000), (unsigned)((pc.cfg.cpu_hz + 5000) / 10000 % 100),
                  pc.cfg.conv_kb, ext);
         print(line);
@@ -553,7 +553,7 @@ static void boot(x86_t *c)
         return;                     /* the stub waits for an interrupt and tries again */
     }
     s_told_no_boot = false;
-    c->r.b[4] = (uint8_t)drive;     /* DL */
+    R_DL(c) = (uint8_t)drive;     /* DL */
     x86_load_seg(c, X86_CS, 0x0000);
     c->ip = 0x7C00;
     c->flags |= X86_IF;             /* as IBM's bootstrap (it starts with STI) */
@@ -563,28 +563,28 @@ static void boot(x86_t *c)
 
 static void time_of_day(x86_t *c)
 {
-    uint8_t ah = c->r.b[1];
+    uint8_t ah = R_AH(c);
     struct tm tm;
     bool ok;
     switch (ah) {
     case 0x00:                      /* the ticks, and midnight's flag */
-        c->r.w[X86_CX] = bda16(0x6E);
-        c->r.w[X86_DX] = bda16(0x6C);
-        c->r.b[0] = *bda(0x70);
+        X86_REG16(c, X86_CX) = bda16(0x6E);
+        X86_REG16(c, X86_DX) = bda16(0x6C);
+        R_AL(c) = *bda(0x70);
         *bda(0x70) = 0;
         break;
     case 0x01:
-        set_bda16(0x6E, c->r.w[X86_CX]);
-        set_bda16(0x6C, c->r.w[X86_DX]);
+        set_bda16(0x6E, X86_REG16(c, X86_CX));
+        set_bda16(0x6C, X86_REG16(c, X86_DX));
         *bda(0x70) = 0;
         break;
     case 0x02:                      /* the clock (the board's), as the AT's or a clock card */
         ok = clock_now(&tm);
         if (ok) {
-            c->r.b[3] = bcd(tm.tm_hour);    /* CH */
-            c->r.b[2] = bcd(tm.tm_min);     /* CL */
-            c->r.b[5] = bcd(tm.tm_sec);     /* DH */
-            c->r.b[4] = 0;                  /* DL */
+            R_CH(c) = bcd(tm.tm_hour);    /* CH */
+            R_CL(c) = bcd(tm.tm_min);     /* CL */
+            R_DH(c) = bcd(tm.tm_sec);     /* DH */
+            R_DL(c) = 0;                  /* DL */
         }
         bios_return_cf(c, !ok);
         break;
@@ -592,10 +592,10 @@ static void time_of_day(x86_t *c)
         ok = clock_now(&tm);
         if (ok) {
             int year = tm.tm_year + 1900;
-            c->r.b[3] = bcd(year / 100);    /* CH: century */
-            c->r.b[2] = bcd(year % 100);    /* CL */
-            c->r.b[5] = bcd(tm.tm_mon + 1); /* DH */
-            c->r.b[4] = bcd(tm.tm_mday);    /* DL */
+            R_CH(c) = bcd(year / 100);    /* CH: century */
+            R_CL(c) = bcd(year % 100);    /* CL */
+            R_DH(c) = bcd(tm.tm_mon + 1); /* DH */
+            R_DL(c) = bcd(tm.tm_mday);    /* DL */
         }
         bios_return_cf(c, !ok);
         break;
@@ -616,7 +616,7 @@ static void time_of_day(x86_t *c)
  */
 static void int17(x86_t *c)
 {
-    if (c->r.w[X86_DX] != 0 || !lpt_present()) {
+    if (X86_REG16(c, X86_DX) != 0 || !lpt_present()) {
         R_AH(c) = 0x30;             /* none: out of paper, selected (as with no adapter) */
         return;
     }
@@ -646,20 +646,20 @@ static void print_screen(x86_t *c)
     typeof(c->r) saved = c->r;
     R_AH(c) = 0x0F;                 /* the columns, the page */
     bios_int10(c);
-    int cols = R_AH(c), page = c->r.b[7];
+    int cols = R_AH(c), page = R_BH(c);
     int rows = pc.cfg.video == PC_EGA || pc.cfg.video == PC_VGA ? *bda(0x84) + 1 : 25;
     R_AH(c) = 0x03;
-    c->r.b[7] = (uint8_t)page;
+    R_BH(c) = (uint8_t)page;
     bios_int10(c);
-    uint16_t cursor = c->r.w[X86_DX];
+    uint16_t cursor = X86_REG16(c, X86_DX);
     bool ok = lpt_print('\r') && lpt_print('\n');
     for (int y = 0; ok && y < rows; y++) {
         char line[132];
         int n = 0;
         for (int x = 0; x < cols && x < (int)sizeof(line); x++) {
             R_AH(c) = 0x02;
-            c->r.b[7] = (uint8_t)page;
-            c->r.w[X86_DX] = (uint16_t)(y << 8 | x);
+            R_BH(c) = (uint8_t)page;
+            X86_REG16(c, X86_DX) = (uint16_t)(y << 8 | x);
             bios_int10(c);
             R_AH(c) = 0x08;
             bios_int10(c);
@@ -672,8 +672,8 @@ static void print_screen(x86_t *c)
         ok = ok && lpt_print('\r') && lpt_print('\n');
     }
     R_AH(c) = 0x02;
-    c->r.b[7] = (uint8_t)page;
-    c->r.w[X86_DX] = cursor;
+    R_BH(c) = (uint8_t)page;
+    X86_REG16(c, X86_DX) = cursor;
     bios_int10(c);
     c->r = saved;
     pc.ram[0x500] = ok ? 0x00 : 0xFF;
@@ -682,7 +682,7 @@ static void print_screen(x86_t *c)
 static void int14(x86_t *c)
 {
     uint8_t v;
-    if (c->r.w[X86_DX] != 0) {
+    if (X86_REG16(c, X86_DX) != 0) {
         R_AH(c) = 0x80;             /* no COM2-4: time out */
         return;
     }
@@ -731,11 +731,11 @@ static void int14(x86_t *c)
  */
 static void block_move(x86_t *c)
 {
-    uint32_t gdt = c->seg[X86_ES].base + c->r.w[X86_SI];
+    uint32_t gdt = c->seg[X86_ES].base + X86_REG16(c, X86_SI);
     uint32_t src = x86_read16(c, gdt + 0x12) | (uint32_t)x86_read8(c, gdt + 0x14) << 16;
     uint32_t dst = x86_read16(c, gdt + 0x1A) | (uint32_t)x86_read8(c, gdt + 0x1C) << 16;
-    uint32_t n = (uint32_t)c->r.w[X86_CX] * 2;
-    if (c->r.w[X86_CX] > 0x8000) {
+    uint32_t n = (uint32_t)X86_REG16(c, X86_CX) * 2;
+    if (X86_REG16(c, X86_CX) > 0x8000) {
         R_AH(c) = 0x01;
         bios_return_cf(c, true);
         return;
@@ -759,7 +759,7 @@ static void block_move(x86_t *c)
  */
 static void enter_protected(x86_t *c)
 {
-    uint32_t gdt = c->seg[X86_ES].base + c->r.w[X86_SI];
+    uint32_t gdt = c->seg[X86_ES].base + X86_REG16(c, X86_SI);
     x86_write16(c, gdt + 0x38, 0xFFFF);             /* F0000h, 64 KB, code */
     x86_write16(c, gdt + 0x3A, 0x0000);
     x86_write8(c, gdt + 0x3C, 0x0F);
@@ -781,8 +781,8 @@ static void enter_protected(x86_t *c)
     c->gdtr.base = x86_read16(c, gdt + 0x0A) | (uint32_t)x86_read8(c, gdt + 0x0C) << 16;
     c->idtr.limit = x86_read16(c, gdt + 0x10);
     c->idtr.base = x86_read16(c, gdt + 0x12) | (uint32_t)x86_read8(c, gdt + 0x14) << 16;
-    uint16_t ip = x86_read16(c, c->seg[X86_SS].base + c->r.w[X86_SP]);    /* INT 15h's frame */
-    c->r.w[X86_SP] += 6;
+    uint16_t ip = x86_read16(c, c->seg[X86_SS].base + X86_REG16(c, X86_SP));    /* INT 15h's frame */
+    X86_REG16(c, X86_SP) += 6;
     c->msw |= X86_MSW_PE;
     x86_load_seg(c, X86_DS, 0x18);
     x86_load_seg(c, X86_ES, 0x20);
@@ -816,7 +816,7 @@ static void int15(x86_t *c)
         break;
     case 0x86: {                    /* wait CX:DX microseconds */
         if (!s_waiting) {
-            uint32_t us = (uint32_t)c->r.w[X86_CX] << 16 | c->r.w[X86_DX];
+            uint32_t us = (uint32_t)X86_REG16(c, X86_CX) << 16 | X86_REG16(c, X86_DX);
             s_wait_until = pc_now() + (uint64_t)us * (pc.cfg.cpu_hz / 1000) / 1000;
             s_waiting = true;
         }
@@ -833,12 +833,12 @@ static void int15(x86_t *c)
         block_move(c);
         break;
     case 0x88:                      /* extended memory, KB */
-        c->r.w[X86_AX] = (uint16_t)(pc.cfg.ext_kb > 0xFFFF ? 0xFFFF : pc.cfg.ext_kb);
+        X86_REG16(c, X86_AX) = (uint16_t)(pc.cfg.ext_kb > 0xFFFF ? 0xFFFF : pc.cfg.ext_kb);
         bios_return_cf(c, false);
         break;
     case 0xC0:                      /* the configuration table */
         x86_load_seg(c, X86_ES, 0xF000);
-        c->r.w[X86_BX] = A_CONFIG;
+        X86_REG16(c, X86_BX) = A_CONFIG;
         R_AH(c) = 0;
         bios_return_cf(c, false);
         break;
@@ -878,8 +878,8 @@ void bios_trap(void *ctx, x86_t *c, uint8_t n)
     case 0x08: tick(); break;
     case 0x09: bios_int09(c); break;
     case 0x10: bios_int10(c); break;
-    case 0x11: c->r.w[X86_AX] = bda16(0x10); break;
-    case 0x12: c->r.w[X86_AX] = bda16(0x13); break;
+    case 0x11: X86_REG16(c, X86_AX) = bda16(0x10); break;
+    case 0x12: X86_REG16(c, X86_AX) = bda16(0x13); break;
     case 0x13: bios_int13(c); break;
     case 0x14: int14(c); break;
     case 0x15: int15(c); break;

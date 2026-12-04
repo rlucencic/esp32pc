@@ -27,6 +27,10 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      `ssts -m 386` (32-bit registers): registers, flags and memory, not
      clocks (made on a 386EX: a 16-bit bus, SMM's longer clocks). No
      protected-mode set yet.
+     Done 2026-12-04 (CLAUDE.md, "The 386"): `x386.c`, the suite's
+     1,758,699 tests but 24 (a test generator's artifact, the 386EX's own
+     peripherals, an IDIV quirk not worked out, one RET); MS-DOS 6.22 boots
+     on it (the host's `PC_CPU=386`), its HIMEM.SYS waits for protected mode.
    - **32-bit protected mode**: 32-bit bases and limits (G), the D/B bits
      (operand and address size, ESP), 32-bit gates, the 32-bit TSS with its
      I/O bitmap, CR0 (PE, MP, EM, TS, ET, PG: the MSW its low half), back to

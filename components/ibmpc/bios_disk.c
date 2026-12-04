@@ -79,7 +79,7 @@ static bool chs(const disk_t *d, x86_t *c, uint32_t *lba)
 /* Sectors to and from ES:BX (as the CPU sees memory above conventional) */
 static bool transfer(x86_t *c, int n, uint32_t lba, uint32_t count, bool write)
 {
-    uint32_t addr = c->seg[X86_ES].base + c->r.w[X86_BX];
+    uint32_t addr = c->seg[X86_ES].base + X86_REG16(c, X86_BX);
     uint32_t bytes = count * 512;
     disk_t *d = &disks[n];
     d->cylinder = (uint8_t)(lba / ((uint32_t)d->heads * d->sectors));
@@ -114,8 +114,8 @@ void bios_int13(x86_t *c)
 {
     uint8_t ah = R_AH(c), dl = R_DL(c);
     if (pc_log_int13) {
-        PC_LOG("INT 13h AX=%04X CX=%04X DX=%04X ES:BX=%04X:%04X", c->r.w[X86_AX], c->r.w[X86_CX],
-               c->r.w[X86_DX], c->seg[X86_ES].sel, c->r.w[X86_BX]);
+        PC_LOG("INT 13h AX=%04X CX=%04X DX=%04X ES:BX=%04X:%04X", X86_REG16(c, X86_AX), X86_REG16(c, X86_CX),
+               X86_REG16(c, X86_DX), c->seg[X86_ES].sel, X86_REG16(c, X86_BX));
     }
     bool hard = dl & 0x80;
     int n = disk_of(dl);
@@ -219,7 +219,7 @@ void bios_int13(x86_t *c)
             R_DH(c) = 1;
             R_DL(c) = PC_FLOPPIES;
             x86_load_seg(c, X86_ES, 0xF000);
-            c->r.w[X86_DI] = 0xEFC7;
+            X86_REG16(c, X86_DI) = 0xEFC7;
             R_AL(c) = 0;
         }
         finish(c, dl, 0x00);
@@ -231,8 +231,8 @@ void bios_int13(x86_t *c)
         if (hard) {
             if (d) {
                 R_AH(c) = 0x03;
-                c->r.w[X86_CX] = (uint16_t)(d->total >> 16);
-                c->r.w[X86_DX] = (uint16_t)d->total;
+                X86_REG16(c, X86_CX) = (uint16_t)(d->total >> 16);
+                X86_REG16(c, X86_DX) = (uint16_t)d->total;
             } else {
                 R_AH(c) = 0x00;
             }
@@ -253,7 +253,7 @@ void bios_int13(x86_t *c)
     case 0x18:
         if (ah == 0x18) {
             x86_load_seg(c, X86_ES, 0xF000);
-            c->r.w[X86_DI] = 0xEFC7;
+            X86_REG16(c, X86_DI) = 0xEFC7;
         }
         finish(c, dl, 0x00);
         return;

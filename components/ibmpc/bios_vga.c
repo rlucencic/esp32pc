@@ -945,11 +945,11 @@ void bios_vga_teletype(uint8_t ch, uint8_t color)
 
 static void write_string(x86_t *c)
 {
-    uint8_t flags = c->r.b[0], page = c->r.b[7], attr_v = c->r.b[6];
-    uint16_t count = c->r.w[X86_CX];
+    uint8_t flags = R_AL(c), page = R_BH(c), attr_v = R_BL(c);
+    uint16_t count = X86_REG16(c, X86_CX);
     uint16_t saved = bda16(0x50 + page * 2);
-    uint32_t src = c->seg[X86_ES].base + c->r.w[X86_BP];
-    set_cursor(page, c->r.b[5], c->r.b[4]);
+    uint32_t src = c->seg[X86_ES].base + X86_REG16(c, X86_BP);
+    set_cursor(page, R_DH(c), R_DL(c));
     int active = *bda(0x62);
     *bda(0x62) = page;
     for (uint16_t i = 0; i < count; i++) {
@@ -989,9 +989,9 @@ static void palette(x86_t *c)
         break;
     case 0x02:
         for (int i = 0; i < 16; i++) {
-            attr(i, x86_read8(c, es + c->r.w[X86_DX] + (uint32_t)i));
+            attr(i, x86_read8(c, es + X86_REG16(c, X86_DX) + (uint32_t)i));
         }
-        attr(0x11, x86_read8(c, es + c->r.w[X86_DX] + 16u));
+        attr(0x11, x86_read8(c, es + X86_REG16(c, X86_DX) + 16u));
         break;
     case 0x03:                      /* bit 7: blinking (1) or bright backgrounds */
         attr(0x10, (uint8_t)((r->attr[0x10] & ~0x08) | ((bl & 1) ? 0x08 : 0)));
@@ -1010,17 +1010,17 @@ static void palette(x86_t *c)
     case 0x09:
         if (is_vga()) {
             for (int i = 0; i < 17; i++) {
-                x86_write8(c, es + c->r.w[X86_DX] + (uint32_t)i, r->attr[i < 16 ? i : 0x11]);
+                x86_write8(c, es + X86_REG16(c, X86_DX) + (uint32_t)i, r->attr[i < 16 ? i : 0x11]);
             }
         }
         break;
     case 0x10:
-        vga_set_dac(c->r.w[X86_BX] & 0xFF, R_DH(c), R_CH(c), R_CL(c));
+        vga_set_dac(X86_REG16(c, X86_BX) & 0xFF, R_DH(c), R_CH(c), R_CL(c));
         break;
     case 0x12:
-        for (uint16_t i = 0; i < c->r.w[X86_CX]; i++) {
-            uint32_t a = es + c->r.w[X86_DX] + i * 3u;
-            vga_set_dac((c->r.w[X86_BX] + i) & 0xFF, x86_read8(c, a), x86_read8(c, a + 1), x86_read8(c, a + 2));
+        for (uint16_t i = 0; i < X86_REG16(c, X86_CX); i++) {
+            uint32_t a = es + X86_REG16(c, X86_DX) + i * 3u;
+            vga_set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, x86_read8(c, a), x86_read8(c, a + 1), x86_read8(c, a + 2));
         }
         break;
     case 0x13:                      /* the colour page: attribute mode bit 7, colour select */
@@ -1031,14 +1031,14 @@ static void palette(x86_t *c)
         }
         break;
     case 0x15:
-        R_DH(c) = r->dac[c->r.w[X86_BX] & 0xFF][0];
-        R_CH(c) = r->dac[c->r.w[X86_BX] & 0xFF][1];
-        R_CL(c) = r->dac[c->r.w[X86_BX] & 0xFF][2];
+        R_DH(c) = r->dac[X86_REG16(c, X86_BX) & 0xFF][0];
+        R_CH(c) = r->dac[X86_REG16(c, X86_BX) & 0xFF][1];
+        R_CL(c) = r->dac[X86_REG16(c, X86_BX) & 0xFF][2];
         break;
     case 0x17:
-        for (uint16_t i = 0; i < c->r.w[X86_CX]; i++) {
-            uint32_t a = es + c->r.w[X86_DX] + i * 3u;
-            const uint8_t *d = r->dac[(c->r.w[X86_BX] + i) & 0xFF];
+        for (uint16_t i = 0; i < X86_REG16(c, X86_CX); i++) {
+            uint32_t a = es + X86_REG16(c, X86_DX) + i * 3u;
+            const uint8_t *d = r->dac[(X86_REG16(c, X86_BX) + i) & 0xFF];
             x86_write8(c, a, d[0]);
             x86_write8(c, a + 1, d[1]);
             x86_write8(c, a + 2, d[2]);
@@ -1049,10 +1049,10 @@ static void palette(x86_t *c)
         R_BH(c) = (r->attr[0x10] & 0x80) ? (uint8_t)(r->attr[0x14] & 0x0F) : (uint8_t)((r->attr[0x14] >> 2) & 3);
         break;
     case 0x1B:                      /* sum to greys */
-        for (uint16_t i = 0; i < c->r.w[X86_CX]; i++) {
-            const uint8_t *d = r->dac[(c->r.w[X86_BX] + i) & 0xFF];
+        for (uint16_t i = 0; i < X86_REG16(c, X86_CX); i++) {
+            const uint8_t *d = r->dac[(X86_REG16(c, X86_BX) + i) & 0xFF];
             uint8_t g = (uint8_t)((d[0] * 30 + d[1] * 59 + d[2] * 11 + 50) / 100);
-            vga_set_dac((c->r.w[X86_BX] + i) & 0xFF, g, g, g);
+            vga_set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, g, g, g);
         }
         break;
     default:
@@ -1069,13 +1069,13 @@ static void character_generator(x86_t *c)
     int height = 0;
     switch (al & 0xEF) {
     case 0x00: {                    /* a user font: ES:BP, CX characters from DX, BH rows, block BL */
-        int count = c->r.w[X86_CX] > 256 ? 256 : c->r.w[X86_CX];
-        uint32_t src = (c->seg[X86_ES].base + c->r.w[X86_BP]) & 0xFFFFF;
+        int count = X86_REG16(c, X86_CX) > 256 ? 256 : X86_REG16(c, X86_CX);
+        uint32_t src = (c->seg[X86_ES].base + X86_REG16(c, X86_BP)) & 0xFFFFF;
         int h = bh ? bh : 16;
         if (src + (uint32_t)(count * h) > 0x100000) {
             return;
         }
-        load_font(pc.ram + src, c->r.w[X86_DX] & 0xFF, count, h, bl & 7);    /* (the first MB: pc.ram's) */
+        load_font(pc.ram + src, X86_REG16(c, X86_DX) & 0xFF, count, h, bl & 7);    /* (the first MB: pc.ram's) */
         height = h;
         break;
     }
@@ -1097,13 +1097,13 @@ static void character_generator(x86_t *c)
         }
         break;
     case 0x20:                      /* INT 1Fh: ES:BP */
-        put_vector(0x1F, c->seg[X86_ES].sel, c->r.w[X86_BP]);
+        put_vector(0x1F, c->seg[X86_ES].sel, X86_REG16(c, X86_BP));
         return;
     case 0x21: case 0x22: case 0x23: case 0x24: {   /* INT 43h: user, 8x14, 8x8, 8x16 */
         static const uint16_t offs[4] = { 0, ROM_FONT14, ROM_FONT8, ROM_FONT16 };
         if (al == 0x21) {
-            put_vector(0x43, c->seg[X86_ES].sel, c->r.w[X86_BP]);
-            set_bda16(0x85, c->r.w[X86_CX]);
+            put_vector(0x43, c->seg[X86_ES].sel, X86_REG16(c, X86_BP));
+            set_bda16(0x85, X86_REG16(c, X86_CX));
         } else {
             put_vector(0x43, 0xC000, offs[al - 0x21]);
             set_bda16(0x85, al == 0x22 ? 14 : al == 0x23 ? 8 : 16);
@@ -1128,8 +1128,8 @@ static void character_generator(x86_t *c)
         default: break;
         }
         x86_load_seg(c, X86_ES, seg);
-        c->r.w[X86_BP] = off;
-        c->r.w[X86_CX] = (uint16_t)char_height();
+        X86_REG16(c, X86_BP) = off;
+        X86_REG16(c, X86_CX) = (uint16_t)char_height();
         R_DL(c) = (uint8_t)(rows() - 1);
         return;
     }
@@ -1155,7 +1155,7 @@ static void character_generator(x86_t *c)
 
 static void state(x86_t *c)
 {
-    uint32_t d = c->seg[X86_ES].base + c->r.w[X86_DI];
+    uint32_t d = c->seg[X86_ES].base + X86_REG16(c, X86_DI);
     uint8_t t[64];
     memset(t, 0, sizeof(t));
     t[0] = (uint8_t)ROM_STATIC;
@@ -1193,11 +1193,11 @@ static void state(x86_t *c)
 
 static void save_restore(x86_t *c)
 {
-    uint32_t b = c->seg[X86_ES].base + c->r.w[X86_BX];
+    uint32_t b = c->seg[X86_ES].base + X86_REG16(c, X86_BX);
     vga_regs_t r;
     switch (R_AL(c)) {
     case 0x00:
-        c->r.w[X86_BX] = (uint16_t)((sizeof(vga_regs_t) + 63) / 64);
+        X86_REG16(c, X86_BX) = (uint16_t)((sizeof(vga_regs_t) + 63) / 64);
         break;
     case 0x01:
         r = *vga_regs();
@@ -1245,7 +1245,7 @@ void bios_vga_int10(x86_t *c)
         bios_vga_mode(al);
         break;
     case 0x01: {
-        uint16_t lines = c->r.w[X86_CX];
+        uint16_t lines = X86_REG16(c, X86_CX);
         set_bda16(0x60, lines);
         if (cursor_emulation() && text_mode()) {
             lines = cursor_emulated(lines, char_height());
@@ -1258,8 +1258,8 @@ void bios_vga_int10(x86_t *c)
         set_cursor(page, R_DH(c), R_DL(c));
         break;
     case 0x03:
-        c->r.w[X86_DX] = bda16(0x50 + page * 2);
-        c->r.w[X86_CX] = bda16(0x60);
+        X86_REG16(c, X86_DX) = bda16(0x50 + page * 2);
+        X86_REG16(c, X86_CX) = bda16(0x60);
         break;
     case 0x04:
         R_AH(c) = 0;
@@ -1295,7 +1295,7 @@ void bios_vga_int10(x86_t *c)
         break;
     case 0x09:
     case 0x0A:
-        write_chars(page, al, bl, ah == 0x09 || !text_mode(), c->r.w[X86_CX]);
+        write_chars(page, al, bl, ah == 0x09 || !text_mode(), X86_REG16(c, X86_CX));
         break;
     case 0x0B: {                    /* the CGA's colour select (its 3D9 kept in 40:66) */
         uint8_t sel = *bda(0x66);
@@ -1320,11 +1320,11 @@ void bios_vga_int10(x86_t *c)
     }
     case 0x0C:
         if (!text_mode()) {
-            pixel_write(page, c->r.w[X86_CX], c->r.w[X86_DX], al);
+            pixel_write(page, X86_REG16(c, X86_CX), X86_REG16(c, X86_DX), al);
         }
         break;
     case 0x0D:
-        R_AL(c) = text_mode() ? 0 : pixel_read(page, c->r.w[X86_CX], c->r.w[X86_DX]);
+        R_AL(c) = text_mode() ? 0 : pixel_read(page, X86_REG16(c, X86_CX), X86_REG16(c, X86_DX));
         break;
     case 0x0E:
         tty(al, bl, true);
@@ -1373,7 +1373,7 @@ void bios_vga_int10(x86_t *c)
     case 0x1A:
         if (is_vga()) {
             if (al == 0) {
-                c->r.w[X86_BX] = 0x0008;    /* VGA with an analog colour display */
+                X86_REG16(c, X86_BX) = 0x0008;    /* VGA with an analog colour display */
             }
             R_AL(c) = 0x1A;
         }

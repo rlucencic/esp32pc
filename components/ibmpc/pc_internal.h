@@ -247,15 +247,19 @@ void video_beam(int *line, int *dot, int *lines, int *dots);
 
 /* ---- BIOS ---- */
 
-/* The byte registers (x86_t.r.b holds AL AH CL CH DL DH BL BH) */
+/* The byte registers (x86_t.r.b: AL AH at 0 and 1, CL CH at 4 and 5, DL DH
+ * at 8 and 9, BL BH at 12 and 13: the low halves of r.d[]) */
 #define R_AL(c)     ((c)->r.b[0])
 #define R_AH(c)     ((c)->r.b[1])
-#define R_CL(c)     ((c)->r.b[2])
-#define R_CH(c)     ((c)->r.b[3])
-#define R_DL(c)     ((c)->r.b[4])
-#define R_DH(c)     ((c)->r.b[5])
-#define R_BL(c)     ((c)->r.b[6])
-#define R_BH(c)     ((c)->r.b[7])
+#define R_CL(c)     ((c)->r.b[4])
+#define R_CH(c)     ((c)->r.b[5])
+#define R_DL(c)     ((c)->r.b[8])
+#define R_DH(c)     ((c)->r.b[9])
+#define R_BL(c)     ((c)->r.b[12])
+#define R_BH(c)     ((c)->r.b[13])
+
+/* "8088" ... "80386SX" */
+const char *pc_cpu_name(x86_model_t cpu);
 
 void bios_init(void);
 void bios_trap(void *ctx, x86_t *c, uint8_t n);

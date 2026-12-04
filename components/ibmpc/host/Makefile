@@ -12,7 +12,7 @@ CFLAGS    := -O2 -g -Wall -Wextra -Wno-unused-parameter -DX86_HOST_HOOK \
              -I$(DISKSPACE)/include
 
 PC_SRCS   := $(wildcard $(PC)/*.c)
-X86_SRCS  := $(X86)/x86.c $(X86)/x87.c $(X86)/x86_dis.c $(X86)/x86_dbg.c
+X86_SRCS  := $(X86)/x86.c $(X86)/x386.c $(X86)/x87.c $(X86)/x86_dis.c $(X86)/x86_dbg.c
 DBG_SRCS  := $(EMUDBG)/emudbg.c $(EMUDBG)/emudbg_posix.c
 UPD_SRCS  := $(UPD765)/upd765.c
 OPL_SRCS  := $(EMU8950)/emu8950.c $(EMU8950)/emuadpcm.c

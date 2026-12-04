@@ -316,6 +316,39 @@ shared with the other projects: after another one, a full `flash`.
   that starts the active partition: `SYS C:` (FreeDOS, DOS 4+) or `FORMAT C:
   /S` makes them bootable.
 
+## The 386 (TODO 1, under way)
+
+`../esp32emu/components/x86/x386.c`, an engine of its own beside the
+8088/8086/286 loops (which stayed as they were: the suites, the test
+programs and MS-DOS, Windows 3.0 and 3.1 and OS/2 frame for frame, the
+Tab5's benchmark at 12 MHz core 1 72-73% against 73-74%), compiled where
+`X86_HAS_386` (the P4, the host, sdlemu). Real mode only so far (2026-12-04):
+operand and address size per instruction, FS, GS, the new instructions,
+32-bit lazy flags (the carry from the operands and result), CR0/2/3, DR0-7,
+TR6/7, the 15-byte limit; clocks are placeholders. Not offered on the
+boards yet; the host's `PC_CPU=386` with `PC_MACHINE=at`: MS-DOS 6.22 boots
+(F5: its HIMEM.SYS wants protected mode). Its run loop isn't in internal
+RAM: beside the 286's the Tab5's overflowed. SingleStepTests' 80386 suite
+(a 386EX: a 16-bit bus, no clocks compared) passes but 24 of 1,758,699: 8
+jumps into their own bytes (the generator's HLT injection), 6 INs reaching
+the 386EX's own peripherals (20h-21h), 9 IDIVs the 386EX doesn't fault on
+(a garbage quotient: not worked out), 1 RET imm16 (unexplained). The
+386EX's ways the manuals don't give, each from the suite:
+- 16-bit SHLD/SHRD with counts over 16 shift dst:src:src (src:src:dst).
+- SHL/SHR of bytes and words past the width: a count that is a multiple of
+  it acts as a shift by the width (CF the last bit), others clear CF; SHR's
+  OF is the result's top two bits apart; RCR's too, for any count.
+- AAM 0: SF, ZF and PF from AL >> 1, CF, AF and OF clear, then #DE.
+- PUSHA(D) writes from the lowest address up and POPA(D) loads each
+  register as it reads it: a fault leaves what was done; POPAD on a 16-bit
+  stack takes ESP's top half from the ESP it skips.
+- An interrupt reads its vector before pushing (the frame may overwrite it).
+- RETF and IRET with 32-bit operands read the CS slot as a doubleword (it
+  faults across the limit); EIP past CS's limit faults before CS changes
+  (the frame has the old one); an instruction ending at FFFF faults at the
+  next fetch, the pushed IP 0000.
+- PUSH sreg with 32-bit operands moves ESP by 4, writing 16 bits.
+
 ## Testing
 
 - **Host build**: `make -C components/ibmpc/host`, then `build/pc_host
@@ -698,6 +731,12 @@ shared with the other projects: after another one, a full `flash`.
   documented hardware answers, not a constant.
 
 ## Open items (the phases in docs/architecture.md)
+
+- **The benchmark floppy freezes the MaTouch** (found 2026-12-04, the
+  firmware before the 386's work too): booting `tools/bench.sh`'s floppy
+  there, the emulation stops within seconds (the status's speed, fps and
+  load stop changing); the Tab5 runs it (12 MHz, core 1 72-76%), and the
+  MaTouch ran it on 2026-10-20 (68%). Not looked into yet.
 
 - Of the architecture's "checked by" list: Commander Keen 1 and 4,
   Wolfenstein 3D, Duke Nukem 1, OpenGEM (FreeGEM) and Windows 3.0's
