@@ -328,12 +328,18 @@ GS, the new instructions, 32-bit lazy flags (the carry from the operands
 and result), CR0/2/3, DR0-7, TR6/7, the 15-byte limit; descriptors with
 32-bit bases, page-granular limits and D/B, the 386's gates and TSSs beside
 the 286's (a gate's kind the size of what it pushes), the I/O bitmap, back
-to real mode by clearing PE (the caches kept: "unreal" segments). No
-paging or V86 yet (a VM bit popped by IRETD is dropped); clocks are
-placeholders. Not offered on the boards yet; the host's `PC_CPU=386` with
+to real mode by clearing PE (the caches kept: "unreal" segments); paging
+(a 1024-entry TLB, flushed by CR3 loads, task switches and PG; A and D;
+#PF's CR2 and error code; ring 3 checked, the supervisor's accesses not,
+as the 386 has it; the segment windows off while paging is on) and V86
+mode (by IRETD or a task switch, the IOPL-sensitive instructions, the I/O
+bitmap always, interrupts to a ring 0 386 gate with the segments pushed
+and nulled); clocks are placeholders. Not offered on the boards yet; the host's `PC_CPU=386` with
 `PC_MACHINE=at`: `pm.S` (on a 386 its last line is PE cleared with ES's
-cache kept instead of LOADALL) and `pm32.S` pass, MS-DOS 6.22 with
-HIMEM.SYS and SMARTDRV, Windows 3.0 and 3.1 in Standard Mode, OS/2 1.1 and
+cache kept instead of LOADALL), `pm32.S`, `paging.S` and `v86.S` pass,
+MS-DOS 6.22 with HIMEM.SYS and SMARTDRV, with EMM386 RAM too (DOS in V86
+with paging: 91 KB of upper memory, 4,416 KB EMS; Windows 3.1 in Standard
+Mode over it), Windows 3.0 and 3.1 in Standard Mode, OS/2 1.1 and
 Minix 2.0.4's i386 kernel (`~/Development/pc-dl/minix-2026-12-04/`, not in
 git: the i386 and i86 floppies from funet's mirror of ftp.cs.vu.nl; `=`,
 `fd1`, `root`: "Executing in 32-bit protected mode") run. Real mode checks
@@ -386,6 +392,9 @@ the 386EX's own peripherals (20h-21h), 9 IDIVs the 386EX doesn't fault on
   `pm` (protected mode, ends back in real mode through a triple fault),
   `pm32` (the 386's 32-bit protected mode, `PC_CPU=386`: flat 4 GB segments,
   386 gates and TSSs, the I/O bitmap, ring 3, real mode with an "unreal" FS),
+  `paging` (the 386's paging: a moved page, A and D, #PF's error codes and
+  CR2 at ring 0 and 3, CR3 loaded again), `v86` (V86 mode under a paging
+  monitor: IOPL 0's faults, the bitmap, INT 3's frame, #PF with U),
   `pm89` (INT 15h AH=89h), `cursor` (the VGA BIOS's cursor emulation:
   shapes set through AH=01h, the CRTC read back; the VGA only, the EGA's
   cursor registers being write-only), `hdc` (needs a hard disk), `mouse` (with

@@ -46,10 +46,17 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      table (flushed by CR3 loads and task switches); the segment and code
      windows a page long while paging is on (or as far as host memory runs
      on); `x86_read8()`/`x86_write8()` (the BIOS's) through it. `paging.S`.
+     Done 2026-12-04 (CLAUDE.md, "The 386"): `paging.S` all 6; the segment
+     windows are off while paging is on (every access through the TLB: the
+     speed step's to do), the code window one page.
    - **Virtual-8086 mode**: EFLAGS.VM, into it by IRET or a task switch, the
      IOPL-sensitive instructions' #GP, the I/O bitmap, interrupts out of it
      (the frame with GS, FS, DS, ES). `v86.S`; then MS-DOS 6.22's EMM386
      (DOS itself in V86 with paging; MEM shows EMS).
+     Done 2026-12-04: `v86.S` all 6; MS-DOS 6.22 with EMM386 RAM (MEM: 91
+     KB of upper memory, 4,416 KB EMS) and Windows 3.1 in Standard Mode over
+     it. The BIOS's x86_interrupt() from V86 goes through the IVT as a
+     monitor would reflect it.
    - CR0/2/3, DR0-7 and TR6/7 for MOV (DR7's breakpoints only if something
      needs them); DX after reset 03xxh (DX) or 23xxh (SX).
    - **The 387** (`x87.c`): FSIN, FCOS, FSINCOS, FPREM1, FUCOM(P)(P), affine
