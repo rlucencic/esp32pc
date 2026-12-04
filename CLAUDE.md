@@ -322,12 +322,25 @@ shared with the other projects: after another one, a full `flash`.
 8088/8086/286 loops (which stayed as they were: the suites, the test
 programs and MS-DOS, Windows 3.0 and 3.1 and OS/2 frame for frame, the
 Tab5's benchmark at 12 MHz core 1 72-73% against 73-74%), compiled where
-`X86_HAS_386` (the P4, the host, sdlemu). Real mode only so far (2026-12-04):
-operand and address size per instruction, FS, GS, the new instructions,
-32-bit lazy flags (the carry from the operands and result), CR0/2/3, DR0-7,
-TR6/7, the 15-byte limit; clocks are placeholders. Not offered on the
-boards yet; the host's `PC_CPU=386` with `PC_MACHINE=at`: MS-DOS 6.22 boots
-(F5: its HIMEM.SYS wants protected mode). Its run loop isn't in internal
+`X86_HAS_386` (the P4, the host, sdlemu). Real mode and 32-bit protected
+mode so far (2026-12-04): operand and address size per instruction, FS,
+GS, the new instructions, 32-bit lazy flags (the carry from the operands
+and result), CR0/2/3, DR0-7, TR6/7, the 15-byte limit; descriptors with
+32-bit bases, page-granular limits and D/B, the 386's gates and TSSs beside
+the 286's (a gate's kind the size of what it pushes), the I/O bitmap, back
+to real mode by clearing PE (the caches kept: "unreal" segments). No
+paging or V86 yet (a VM bit popped by IRETD is dropped); clocks are
+placeholders. Not offered on the boards yet; the host's `PC_CPU=386` with
+`PC_MACHINE=at`: `pm.S` (on a 386 its last line is PE cleared with ES's
+cache kept instead of LOADALL) and `pm32.S` pass, MS-DOS 6.22 with
+HIMEM.SYS and SMARTDRV, Windows 3.0 and 3.1 in Standard Mode, OS/2 1.1 and
+Minix 2.0.4's i386 kernel (`~/Development/pc-dl/minix-2026-12-04/`, not in
+git: the i386 and i86 floppies from funet's mirror of ftp.cs.vu.nl; `=`,
+`fd1`, `root`: "Executing in 32-bit protected mode") run. Real mode checks
+a segment's limits only, not its access rights: HIMEM.SYS's copy through
+32-bit addresses takes #GP once, its handler gives DS and ES 4 GB limits
+through protected mode and back, and then it writes through CS, which
+still holds a code descriptor. Its run loop isn't in internal
 RAM: beside the 286's the Tab5's overflowed. SingleStepTests' 80386 suite
 (a 386EX: a 16-bit bus, no clocks compared) passes but 24 of 1,758,699: 8
 jumps into their own bytes (the generator's HLT injection), 6 INs reaching
@@ -371,6 +384,8 @@ the 386EX's own peripherals (20h-21h), 9 IDIVs the 386EX doesn't fault on
   IN.S OUT.img` makes a boot floppy; each line prints OK or BAD): `fdc`,
   `queue`, `herc`, `cgasplit`, `vga` and `ega` (a key between stages),
   `pm` (protected mode, ends back in real mode through a triple fault),
+  `pm32` (the 386's 32-bit protected mode, `PC_CPU=386`: flat 4 GB segments,
+  386 gates and TSSs, the I/O bitmap, ring 3, real mode with an "unreal" FS),
   `pm89` (INT 15h AH=89h), `cursor` (the VGA BIOS's cursor emulation:
   shapes set through AH=01h, the CRTC read back; the VGA only, the EGA's
   cursor registers being write-only), `hdc` (needs a hard disk), `mouse` (with

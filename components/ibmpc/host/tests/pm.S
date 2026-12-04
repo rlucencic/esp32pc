@@ -1,6 +1,8 @@
 /* The 286's protected mode (the AT): into it, faults with their error
  * codes, ring 3, gates, tasks, a double fault, a triple fault back to real
- * mode (the CMOS shutdown code 0Ah), then LOADALL's "unreal" segments.
+ * mode (the CMOS shutdown code 0Ah), then LOADALL's "unreal" segments
+ * (on a 386, which has no 286 LOADALL: an "unreal" ES from protected mode,
+ * PE cleared with its descriptor cache kept).
  * Each result line: what ran, the values, OK or BAD.
  */
 #include "boot.h"
@@ -294,6 +296,36 @@ rm_back:
     movw A(saved_sp), %sp
     sti
 
+    /* A 386 (IOPL writable in real mode): ES's base 100000h from protected
+     * mode, PE cleared (the caches stay); the selector EXT is what ES reads
+     */
+    pushf
+    popw %ax
+    movw %ax, %dx
+    orw $0x3000, %ax
+    pushw %ax
+    popf
+    pushf
+    popw %ax
+    pushw %dx
+    popf
+    testw $0x3000, %ax
+    jz 1f
+    cli
+    lgdt A(gdtr)
+    movl %cr0, %eax
+    orb $1, %al
+    movl %eax, %cr0
+    movw $EXT, %ax
+    movw %ax, %es
+    movl %cr0, %eax
+    andb $0xFE, %al
+    movl %eax, %cr0
+    sti
+    movw $A(t_pe_off), A(check_unreal)
+    movw $EXT, A(x_unreal) + 2
+    jmp after_loadall
+1:
     /* LOADALL: ES's base 100000h ("unreal"), the rest as they are */
     movw $0x800, %di
     xorw %ax, %ax
@@ -395,6 +427,7 @@ checks:
     CHECK(t_task, r_tb, 5, x_task)
     CHECK(t_link, r_link, 1, x_link)
     CHECK(t_df, r_df, 2, x_df)
+check_unreal:
     CHECK(t_unreal, r_unreal, 3, x_unreal)
     .word 0
 
@@ -417,6 +450,7 @@ t_task:   .asciz "task B: AX, link, flags x3:"
 t_link:   .asciz "B's back link after INT 31h:"
 t_df:     .asciz "double fault (8, 0):"
 t_unreal: .asciz "LOADALL: ES:600, ES, real again:"
+t_pe_off: .asciz "386, PE off: ES:600, ES, real again:"
 t_ok:     .asciz " OK"
 t_bad:    .asciz " BAD"
 

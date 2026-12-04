@@ -37,6 +37,10 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      real mode by clearing PE (no reset needed) with the limits kept ("unreal"
      segments, as LOADALL's now). A host test `pm32.S`; Minix 2.0.4's i386
      floppies (its 32-bit kernel, the i86 one's sibling).
+     Done 2026-12-04 (CLAUDE.md, "The 386"): `pm32.S` all 10, `pm.S` all
+     (its last line on a 386: PE cleared with ES's cache kept), MS-DOS 6.22
+     with HIMEM.SYS, Windows 3.0 and 3.1 in Standard Mode, OS/2 1.1, Minix
+     2.0.4 i386 to its shell.
    - **Paging**: CR3, CR2, page directory and tables (P, R/W, U/S, A, D), #PF
      with its error code; a TLB of linear pages in front of the physical
      table (flushed by CR3 loads and task switches); the segment and code
