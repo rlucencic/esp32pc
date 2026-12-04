@@ -394,7 +394,11 @@ static bool out(uint16_t port, uint8_t val)
         video_timing_changed();
         break;
     case 0x3C4:
-        v.seq_index = val & 0x07;
+        /* the whole index: 5 and up are no register (Windows 3.1's VDD
+           probes for a Trident's 0Bh-0Eh every time it puts a DOS box's
+           state back: kept as 3, the character map select went to blocks
+           2 and 3 and the text blank) */
+        v.seq_index = val;
         break;
     case 0x3C5:
         if (v.seq_index < 5) {
@@ -803,6 +807,27 @@ void vga_set_dac(int i, uint8_t red, uint8_t green, uint8_t blue)
 const vga_regs_t *vga_regs(void)
 {
     return &v.r;
+}
+
+/* The ports' whole state (not the memory), kept and put back around the
+ * BIOS's calls in V86 mode (bios_vga.c)
+ */
+size_t vga_state_size(void)
+{
+    return sizeof(v);
+}
+
+void vga_state_get(void *to)
+{
+    memcpy(to, &v, sizeof(v));
+}
+
+void vga_state_put(const void *from)
+{
+    memcpy(&v, from, sizeof(v));
+    v.mapped = -1;                  /* the window mapped again */
+    remap();
+    video_timing_changed();
 }
 
 static void reset(bool vga)

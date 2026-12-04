@@ -342,7 +342,40 @@ with paging: 91 KB of upper memory, 4,416 KB EMS; Windows 3.1 in Standard
 Mode over it), Windows 3.0 and 3.1 in Standard Mode, OS/2 1.1 and
 Minix 2.0.4's i386 kernel (`~/Development/pc-dl/minix-2026-12-04/`, not in
 git: the i386 and i86 floppies from funet's mirror of ftp.cs.vu.nl; `=`,
-`fd1`, `root`: "Executing in 32-bit protected mode") run. Real mode checks
+`fd1`, `root`: "Executing in 32-bit protected mode") run.
+Windows 3.1 in 386 Enhanced Mode (2026-12-04): Setup run again on the 386
+(the 286's recipe, its frames as they were: `win31-386.hdd` and
+`pcrun386.py` beside `win31.hdd`), then `win`: Program Manager, About "386
+Enhanced Mode" with 10,690 KB free (the swap file's), a full-screen MS-DOS
+Prompt with MEM (1,024 KB of EMS) and EXIT back. What stood in the way was
+the BIOS's and the VGA's, not the core's (found with a host trace of each
+CS:EIP's first run, disassembled by objdump, and the VGA's ports logged):
+- VDDVGA keeps its own copy of the card's registers from the OUTs it traps,
+  the BIOS's among them: it has the BIOS set mode 3 (INT 10h in V86) and
+  reads its copy for a text mode, "Video initialization failed" while that
+  still held the logo's mode 12h. The BIOS's C code set the card past the I/O
+  bitmap. Now INT 10h called in V86 mode logs its port accesses, the card's
+  registers go back, and its stub (the built-in BIOS's and the video ROM's)
+  replays the log with IN and OUT; a mode's clearing and the fonts as REP
+  STOSW and MOVSB into the window, plane 2 selected around them, so a DOS
+  box set up in the background has the font in its own copy of the card's
+  memory (`bios_vga_begin()`). INT 10h's other memory writes (text,
+  scrolling, pixels) still go straight to the card: a windowed or background
+  DOS box's text isn't in its copy (not tried yet).
+- INT 13h moved conventional-memory buffers straight in `pc.ram`: in V86
+  with paging DOS's sector buffer is another physical page, so the swap file
+  (through DOS) was read and written elsewhere, and KRNL386's page brought
+  back after DPMI's 0602h (its real-mode region made pageable) held other
+  code: WIN386 went back to DOS without a word. With CR0.PG set it goes
+  through `x86_read8()`/`x86_write8()` (the A and D bits the pager reads
+  set too); INT 10h AH=11h's user font the same.
+- The sequencer's index kept 3 bits (FreeVGA's "bits 2-0"): VDDVGA's
+  Trident probe (index 0Bh written, 0Dh and 0Eh read), run each time it
+  puts a DOS box's state back, wrote register 3, the character map select:
+  font blocks 2 and 3, blank text. The whole index is kept (as DOSBox does;
+  86Box 4 bits): 5 and up are no register.
+
+Real mode checks
 a segment's limits only, not its access rights: HIMEM.SYS's copy through
 32-bit addresses takes #GP once, its handler gives DS and ES 4 GB limits
 through protected mode and back, and then it writes through CS, which

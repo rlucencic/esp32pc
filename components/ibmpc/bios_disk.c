@@ -76,7 +76,10 @@ static bool chs(const disk_t *d, x86_t *c, uint32_t *lba)
     return true;
 }
 
-/* Sectors to and from ES:BX (as the CPU sees memory above conventional) */
+/* Sectors to and from ES:BX (as the CPU sees memory above conventional,
+ * and with the 386's paging on: a V86 monitor's pages, Windows 3.1's swap
+ * file read through DOS into its pages, the A and D bits set)
+ */
 static bool transfer(x86_t *c, int n, uint32_t lba, uint32_t count, bool write)
 {
     uint32_t addr = c->seg[X86_ES].base + X86_REG16(c, X86_BX);
@@ -84,7 +87,7 @@ static bool transfer(x86_t *c, int n, uint32_t lba, uint32_t count, bool write)
     disk_t *d = &disks[n];
     d->cylinder = (uint8_t)(lba / ((uint32_t)d->heads * d->sectors));
     fdc_bios_access(n);
-    if (addr + bytes <= (uint32_t)pc.cfg.conv_kb * 1024u) {
+    if (!(c->cr0 & X86_CR0_PG) && addr + bytes <= (uint32_t)pc.cfg.conv_kb * 1024u) {
         return write ? disk_write(n, lba, count, pc.ram + addr) : disk_read(n, lba, count, pc.ram + addr);
     }
     uint8_t sector[512];

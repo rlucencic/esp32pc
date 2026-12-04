@@ -214,7 +214,13 @@ void bios_init(void)
         entry(A_INT09, int09_xt, sizeof(int09_xt));
     }
     static const uint8_t int10[] = { 0xFB, TRAP(0x10), 0xCF };
-    entry(A_INT10, int10, sizeof(int10));
+    if (pc.cfg.video == PC_EGA || pc.cfg.video == PC_VGA) {
+        size_t n;
+        const uint8_t *stub = bios_vga_stub(&n);       /* (its V86 mode's log replayed) */
+        entry(A_INT10, stub, n);
+    } else {
+        entry(A_INT10, int10, sizeof(int10));
+    }
     static const uint8_t int11[] = { TRAP(0x11), 0xCF };
     entry(A_INT11, int11, sizeof(int11));
     static const uint8_t int12[] = { TRAP(0x12), 0xCF };
@@ -877,7 +883,15 @@ void bios_trap(void *ctx, x86_t *c, uint8_t n)
     case 0x05: print_screen(c); break;
     case 0x08: tick(); break;
     case 0x09: bios_int09(c); break;
-    case 0x10: bios_int10(c); break;
+    case 0x10:
+        if (pc.cfg.video == PC_EGA || pc.cfg.video == PC_VGA) {
+            bios_vga_begin(c);
+            bios_int10(c);
+            bios_vga_end();
+        } else {
+            bios_int10(c);
+        }
+        break;
     case 0x11: X86_REG16(c, X86_AX) = bda16(0x10); break;
     case 0x12: X86_REG16(c, X86_AX) = bda16(0x13); break;
     case 0x13: bios_int13(c); break;

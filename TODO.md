@@ -56,7 +56,10 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      Done 2026-12-04: `v86.S` all 6; MS-DOS 6.22 with EMM386 RAM (MEM: 91
      KB of upper memory, 4,416 KB EMS) and Windows 3.1 in Standard Mode over
      it. The BIOS's x86_interrupt() from V86 goes through the IVT as a
-     monitor would reflect it.
+     monitor would reflect it. Windows 3.1 in 386 Enhanced Mode (Setup run
+     again on the 386): Program Manager, About, a full-screen DOS box with
+     MEM (CLAUDE.md, "The 386": the VGA BIOS's OUTs replayed in V86 for
+     VDDVGA, INT 13h through paging, the sequencer's whole index).
    - CR0/2/3, DR0-7 and TR6/7 for MOV (DR7's breakpoints only if something
      needs them); DX after reset 03xxh (DX) or 23xxh (SX).
    - **The 387** (`x87.c`): FSIN, FCOS, FSINCOS, FPREM1, FUCOM(P)(P), affine
@@ -92,8 +95,11 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    V86's rules (base = selector x 16; an interrupt goes as INT n would, to
    the monitor), their memory through the guest's paging, a page fault
    before anything has changed. The stubs' IN and OUT (EOI, port 60h) are
-   instructions the monitor sees; INT 10h's register writes from C go past
-   Windows' I/O trapping: check DOS boxes windowed and full screen.
+   instructions the monitor sees; INT 10h's port accesses from C are
+   replayed as INs and OUTs by its stub, its mode clearing and fonts
+   through the CPU (a full-screen DOS box right, 2026-12-04); its other
+   memory writes (text, scrolling, pixels) still go straight to the card:
+   check a windowed DOS box (Alt+Enter) and one printing in the background.
    `pc_windows_memory()` knows KRNL286's heap; KRNL386's is another layout:
    nothing rather than wrong numbers until it's looked at.
 

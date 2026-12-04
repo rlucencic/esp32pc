@@ -17,12 +17,15 @@
  * character generator (11h), alternate select (12h: the card's
  * information, the text modes' scan lines), the display combination
  * (1Ah), the state (1Bh), save and restore (1Ch).
+ *
+ * Called in V86 mode, its port accesses are replayed by real IN and OUT
+ * instructions too, for a V86 monitor to trap (bios_vga_begin()).
  */
 #include "pc_internal.h"
 #include "video.h"
 
 #define ROM         0xC0000
-#define ROM_INT10   0x0008          /* INT 10h's entry (with a real BIOS) */
+#define ROM_INT10   0x0080          /* INT 10h's entry (with a real BIOS) */
 #define ROM_PARAMS  0x0400          /* the video parameter table: 29 entries of 64 bytes */
 #define ROM_SAVE    0x0200          /* the save pointer table */
 #define ROM_STATIC  0x0240          /* AH=1Bh's static functionality table */
@@ -30,10 +33,17 @@
 #define ROM_FONT14  0x1800
 #define ROM_FONT16  0x2600
 #define ROM_ALT     0x3600          /* the 9-dot alternates: none (0) */
+#define ROM_LOG_N   0x3FFE          /* the port log's entries (bios_vga_begin()) */
+#define ROM_LOG     0x4000          /* the log: 8-byte entries (bios_vga_stub()) */
+#define ROM_SUM     0x7FFF          /* the checksum */
+#define LOG_MAX     ((ROM_SUM - ROM_LOG) / 8)
 
 uint8_t *vga_planes(void);
 void vga_set_dac(int i, uint8_t red, uint8_t green, uint8_t blue);
 const vga_regs_t *vga_regs(void);
+size_t vga_state_size(void);
+void vga_state_get(void *to);
+void vga_state_put(const void *from);
 
 static bool is_vga(void)
 {
@@ -224,10 +234,11 @@ void bios_vga_rom(void)
     static const uint8_t code[] = {
         0x55, 0xAA, 0x40,                   /* 32 KB */
         0xFE, 0x38, 0x60, 0xCB,             /* 0003: its initialisation (bios_vga_init()) */
-        0x90,
-        0xFB, 0xFE, 0x38, 0x10, 0xCF,       /* 0008: INT 10h */
     };
     memcpy(r, code, sizeof(code));
+    size_t n;
+    const uint8_t *stub = bios_vga_stub(&n);
+    memcpy(r + ROM_INT10, stub, n);
     memcpy(r + 0x1E, "IBM", 3);
     static const char name[] = "esp32pc EGA/VGA BIOS (built in)";
     memcpy(r + 0x30, name, sizeof(name));
@@ -266,6 +277,184 @@ void bios_vga_init(x86_t *c)
     bios_vga_mode(3);
 }
 
+/* ---- The card's ports, logged in V86 mode ----
+ *
+ * A V86 monitor keeps its own copy of the card's registers from the port
+ * accesses it traps, the BIOS's among them: Windows 3.1's 386 Enhanced Mode
+ * has the BIOS set mode 3 as it starts and reads the mode back from its
+ * copy ("Video initialization failed" when that is still the logo's mode
+ * 12h). Ours sets the card from C, which no I/O bitmap sees. So INT 10h
+ * called in V86 mode runs as always with its port accesses logged in order
+ * (in the ROM, which V86 code can read: C000:4000, the count at C000:3FFE),
+ * then the card's registers go back as they were and INT 10h's stub
+ * (bios_vga_stub()) replays the log with IN and OUT: the monitor sees them
+ * and passes them on or keeps them to itself, as with a card's BIOS. A
+ * mode's clearing and the fonts go into the log too, for the stub to write
+ * through the CPU: a DOS box set up in the background has its own copy of
+ * the card's memory, the font in its plane 2 (else the full screen showed
+ * the desktop's pixels for glyphs). The rest of the memory is written
+ * straight (a background or windowed DOS box's text not into its copy).
+ */
+static struct {
+    bool on, full;
+    int n;
+    void *saved;                    /* the card's ports as INT 10h began */
+} s_log;
+
+/* A byte of the ROM changed, its checksum kept right */
+static void rom_put(uint32_t off, uint8_t b)
+{
+    uint8_t *r = pc.ram + ROM;
+    r[ROM_SUM] = (uint8_t)(r[ROM_SUM] + r[off] - b);
+    r[off] = b;
+}
+
+enum { LOG_OUT, LOG_IN, LOG_FILL, LOG_COPY };
+
+static void log_entry(uint8_t kind, uint8_t b, uint16_t w2, uint16_t w4, uint16_t w6)
+{
+    if (!s_log.on) {
+        return;
+    }
+    if (s_log.n >= LOG_MAX) {
+        s_log.full = true;
+        return;
+    }
+    uint32_t o = ROM_LOG + (uint32_t)s_log.n++ * 8;
+    const uint8_t e[8] = { kind, b, (uint8_t)w2, (uint8_t)(w2 >> 8), (uint8_t)w4, (uint8_t)(w4 >> 8),
+                           (uint8_t)w6, (uint8_t)(w6 >> 8) };
+    for (int i = 0; i < 8; i++) {
+        rom_put(o + (uint32_t)i, e[i]);
+    }
+}
+
+static void log_port(uint16_t port, uint8_t v, bool read)
+{
+    log_entry(read ? LOG_IN : LOG_OUT, v, port, 0, 0);
+}
+
+static void port_out(uint16_t port, uint8_t v)
+{
+    log_port(port, v, false);
+    video_out(port, v);
+}
+
+static uint8_t port_in(uint16_t port)
+{
+    uint8_t v = 0xFF;
+    video_in(port, &v);
+    log_port(port, 0, true);
+    return v;
+}
+
+/* A DAC entry: straight in, as 3C8h and 3C9h's writes in the log */
+static void set_dac(int i, uint8_t red, uint8_t green, uint8_t blue)
+{
+    vga_set_dac(i, red, green, blue);
+    log_port(0x3C8, (uint8_t)i, false);
+    log_port(0x3C9, red, false);
+    log_port(0x3C9, green, false);
+    log_port(0x3C9, blue, false);
+}
+
+/* INT 10h through the trap: logged when called in V86 mode */
+void bios_vga_begin(x86_t *c)
+{
+    s_log.on = false;
+    if (!(x86_get_eflags(c) & X86_VM)) {
+        return;
+    }
+    if (s_log.saved == NULL) {
+        s_log.saved = malloc(vga_state_size());
+        if (s_log.saved == NULL) {
+            return;
+        }
+    }
+    vga_state_get(s_log.saved);
+    s_log.on = true;
+    s_log.full = false;
+    s_log.n = 0;
+}
+
+/* The ports back as they were for the stub to replay the log. The most a
+ * call logs is ~1,250 of the 2,047 entries (mode 13h's DAC, AH=1Ch's
+ * restore); one longer isn't replayed: the card left as the call set it,
+ * but the memory the log would have written (a mode's clearing, a font)
+ * not written
+ */
+void bios_vga_end(void)
+{
+    int n = 0;
+    if (s_log.on) {
+        s_log.on = false;
+        if (!s_log.full) {
+            vga_state_put(s_log.saved);
+            n = s_log.n;
+        }
+    }
+    rom_put(ROM_LOG_N, (uint8_t)n);
+    rom_put(ROM_LOG_N + 1, (uint8_t)(n >> 8));
+}
+
+/* INT 10h's stub (the built-in BIOS's at F000:F065, and this ROM's): the
+ * trap, then the log replayed (none outside V86 mode), the registers kept
+ */
+const uint8_t *bios_vga_stub(size_t *n)
+{
+    /* Assembled with GNU as. Entries: 0 OUT ([1] the value, [2] the port),
+     * 1 IN ([2] the port), 2 FILL ([2] words, [4] the segment from offset
+     * 0, [6] the word), 3 COPY ([1] bytes, [2] the offset in A000h, [4:6]
+     * the source)
+     */
+    static const uint8_t stub[] = {
+        0xFB,                       /* sti */
+        0xFE, 0x38, 0x10,           /* the trap */
+        0x1E, 0x06, 0x56, 0x57, 0x53, 0x51, 0x52, 0x50, 0x9C,  /* push ds es si di bx cx dx ax; pushf */
+        0xB8, 0x00, 0xC0,           /* mov ax, C000h */
+        0x8E, 0xD8,                 /* mov ds, ax */
+        0x8B, 0x0E, (uint8_t)ROM_LOG_N, (uint8_t)(ROM_LOG_N >> 8),     /* mov cx, [ROM_LOG_N] */
+        0xE3, 0x47,                 /* jcxz done */
+        0xBB, (uint8_t)ROM_LOG, (uint8_t)(ROM_LOG >> 8),               /* mov bx, ROM_LOG */
+        0xFC,                       /* cld */
+        0x51,                       /* next: push cx */
+        0x8A, 0x07,                 /* mov al, [bx] */
+        0x8B, 0x57, 0x02,           /* mov dx, [bx+2] */
+        0x3C, 0x01,                 /* cmp al, 1 */
+        0x77, 0x0B,                 /* ja memory */
+        0x74, 0x06,                 /* je read */
+        0x8A, 0x47, 0x01,           /* mov al, [bx+1] */
+        0xEE,                       /* out dx, al */
+        0xEB, 0x2B,                 /* jmp along */
+        0xEC,                       /* read: in al, dx */
+        0xEB, 0x28,                 /* jmp along */
+        0x3C, 0x02,                 /* memory: cmp al, 2 */
+        0x75, 0x0E,                 /* jne copy */
+        0x8E, 0x47, 0x04,           /* mov es, [bx+4] */
+        0x31, 0xFF,                 /* xor di, di */
+        0x89, 0xD1,                 /* mov cx, dx */
+        0x8B, 0x47, 0x06,           /* mov ax, [bx+6] */
+        0xF3, 0xAB,                 /* rep stosw */
+        0xEB, 0x16,                 /* jmp along */
+        0xB8, 0x00, 0xA0,           /* copy: mov ax, A000h */
+        0x8E, 0xC0,                 /* mov es, ax */
+        0x89, 0xD7,                 /* mov di, dx */
+        0x8A, 0x4F, 0x01,           /* mov cl, [bx+1] */
+        0x30, 0xED,                 /* xor ch, ch */
+        0x8B, 0x77, 0x06,           /* mov si, [bx+6] */
+        0x1E,                       /* push ds */
+        0x8E, 0x5F, 0x04,           /* mov ds, [bx+4] */
+        0xF3, 0xA4,                 /* rep movsb */
+        0x1F,                       /* pop ds */
+        0x83, 0xC3, 0x08,           /* along: add bx, 8 */
+        0x59,                       /* pop cx */
+        0xE2, 0xBD,                 /* loop next */
+        0x9D, 0x58, 0x5A, 0x59, 0x5B, 0x5F, 0x5E, 0x07, 0x1F,  /* done: popf; pop ax dx cx bx di si es ds */
+        0xCF,                       /* iret */
+    };
+    *n = sizeof(stub);
+    return stub;
+}
+
 /* ---- The card's registers ---- */
 
 static uint16_t crtc_port(void)
@@ -275,29 +464,28 @@ static uint16_t crtc_port(void)
 
 static void crtc(int reg, uint8_t v)
 {
-    video_out(crtc_port(), (uint8_t)reg);
-    video_out((uint16_t)(crtc_port() + 1), v);
+    port_out(crtc_port(), (uint8_t)reg);
+    port_out((uint16_t)(crtc_port() + 1), v);
 }
 
 static void seq(int reg, uint8_t v)
 {
-    video_out(0x3C4, (uint8_t)reg);
-    video_out(0x3C5, v);
+    port_out(0x3C4, (uint8_t)reg);
+    port_out(0x3C5, v);
 }
 
 static void gc(int reg, uint8_t v)
 {
-    video_out(0x3CE, (uint8_t)reg);
-    video_out(0x3CF, v);
+    port_out(0x3CE, (uint8_t)reg);
+    port_out(0x3CF, v);
 }
 
 static void attr(int reg, uint8_t v)
 {
-    uint8_t dummy;
-    video_in((uint16_t)(crtc_port() + 6), &dummy);  /* the flip-flop to the index */
-    video_out(0x3C0, (uint8_t)reg);
-    video_out(0x3C0, v);
-    video_out(0x3C0, 0x20);         /* the picture on again */
+    port_in((uint16_t)(crtc_port() + 6));          /* the flip-flop to the index */
+    port_out(0x3C0, (uint8_t)reg);
+    port_out(0x3C0, v);
+    port_out(0x3C0, 0x20);          /* the picture on again */
 }
 
 /* ---- Modes ---- */
@@ -415,13 +603,13 @@ static void load_dac(int m, int entry)
                                           0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F };
         for (int i = 0; i < 16; i++) {
             int e = ega16[i];
-            vga_set_dac(i, (uint8_t)(((e >> 2) & 1) * 0x2A + ((e >> 5) & 1) * 0x15),
+            set_dac(i, (uint8_t)(((e >> 2) & 1) * 0x2A + ((e >> 5) & 1) * 0x15),
                         (uint8_t)(((e >> 1) & 1) * 0x2A + ((e >> 4) & 1) * 0x15),
                         (uint8_t)((e & 1) * 0x2A + ((e >> 3) & 1) * 0x15));
         }
         static const uint8_t grey[16] = { 0, 5, 8, 11, 14, 17, 20, 24, 28, 32, 36, 40, 45, 50, 56, 63 };
         for (int i = 0; i < 16; i++) {
-            vga_set_dac(16 + i, grey[i], grey[i], grey[i]);
+            set_dac(16 + i, grey[i], grey[i], grey[i]);
         }
         static const uint8_t top[3] = { 63, 28, 16 };
         int n = 32;
@@ -440,19 +628,19 @@ static void load_dac(int m, int entry)
                     case 4: rgb[0] = lo; rgb[1] = hi; rgb[2] = up; break;      /* to cyan */
                     default: rgb[0] = lo; rgb[1] = down; rgb[2] = hi; break;   /* to blue */
                     }
-                    vga_set_dac(n++, (uint8_t)rgb[0], (uint8_t)rgb[1], (uint8_t)rgb[2]);
+                    set_dac(n++, (uint8_t)rgb[0], (uint8_t)rgb[1], (uint8_t)rgb[2]);
                 }
             }
         }
         while (n < 256) {
-            vga_set_dac(n++, 0, 0, 0);
+            set_dac(n++, 0, 0, 0);
         }
         return;
     }
     if (m == 7) {
         for (int i = 0; i < 64; i++) {
             uint8_t g = (i & 0x10) ? ((i & 0x08) ? 0x3F : 0x2A) : ((i & 0x08) ? 0x2A : 0);
-            vga_set_dac(i, g, g, g);
+            set_dac(i, g, g, g);
         }
         return;
     }
@@ -460,7 +648,7 @@ static void load_dac(int m, int entry)
         for (int i = 0; i < 64; i++) {
             int k = (i & 7) | ((i & 0x10) ? 8 : 0);
             uint8_t lo = (k & 8) ? 0x15 : 0;
-            vga_set_dac(i, (uint8_t)(((k >> 2) & 1) * 0x2A + lo),
+            set_dac(i, (uint8_t)(((k >> 2) & 1) * 0x2A + lo),
                         (uint8_t)(((k >> 1) & 1) * (k == 6 ? 0x15 : 0x2A) + (k == 6 ? 0 : lo)),
                         (uint8_t)((k & 1) * 0x2A + lo));
         }
@@ -468,7 +656,7 @@ static void load_dac(int m, int entry)
     }
     /* the EGA's 64 colours (rgbRGB), as the 16-colour modes' palettes pick them */
     for (int i = 0; i < 64; i++) {
-        vga_set_dac(i, (uint8_t)(((i >> 2) & 1) * 0x2A + ((i >> 5) & 1) * 0x15),
+        set_dac(i, (uint8_t)(((i >> 2) & 1) * 0x2A + ((i >> 5) & 1) * 0x15),
                     (uint8_t)(((i >> 1) & 1) * 0x2A + ((i >> 4) & 1) * 0x15),
                     (uint8_t)((i & 1) * 0x2A + ((i >> 3) & 1) * 0x15));
     }
@@ -490,9 +678,44 @@ static void load_font(const uint8_t *font, int first, int count, int height, int
     }
 }
 
+static uint16_t rom_font_off(int height)
+{
+    return height == 16 && is_vga() ? ROM_FONT16 : height == 14 ? ROM_FONT14 : ROM_FONT8;
+}
+
 static const uint8_t *rom_font(int height)
 {
-    return pc.ram + ROM + (height == 16 && is_vga() ? ROM_FONT16 : height == 14 ? ROM_FONT14 : ROM_FONT8);
+    return pc.ram + ROM + rom_font_off(height);
+}
+
+/* load_font() from seg:off (`font` where it is now); in V86 mode logged
+ * as a card's BIOS loads it: plane 2 alone at A0000h, each character
+ * copied there through the CPU, the registers back
+ */
+static void load_font_from(uint16_t seg, uint16_t off, const uint8_t *font, int first, int count, int height, int block)
+{
+    if (!s_log.on) {
+        load_font(font, first, count, height, block);
+        return;
+    }
+    const vga_regs_t *r = vga_regs();
+    uint8_t s2 = r->seq[2], s4 = r->seq[4], g4 = r->gc[4], g5 = r->gc[5], g6 = r->gc[6];
+    seq(2, 0x04);
+    seq(4, 0x07);
+    gc(4, 0x02);
+    gc(5, 0x00);
+    gc(6, 0x04);
+    uint32_t base = is_vga() ? (block < 4 ? (uint32_t)block * 0x4000 : (uint32_t)(block - 4) * 0x4000 + 0x2000)
+                             : (uint32_t)(block & 3) * 0x4000;
+    for (int ch = 0; ch < count; ch++) {
+        log_entry(LOG_COPY, (uint8_t)height, (uint16_t)(base + (uint32_t)(first + ch) * 32),
+                  seg, (uint16_t)(off + ch * height));
+    }
+    seq(2, s2);
+    seq(4, s4);
+    gc(4, g4);
+    gc(5, g5);
+    gc(6, g6);
 }
 
 /* The graphics characters' font for the mode (INT 43h; INT 1Fh the 8x8's upper half) */
@@ -514,7 +737,7 @@ void bios_vga_mode(int m)
     }
     const uint8_t *t = params(e);
     seq(1, (uint8_t)(t[5] | 0x20));             /* the picture off meanwhile */
-    video_out(0x3C2, t[9]);
+    port_out(0x3C2, t[9]);
     seq(0, 0x01);
     for (int i = 0; i < 4; i++) {
         seq(1 + i, t[5 + i]);
@@ -534,12 +757,16 @@ void bios_vga_mode(int m)
         gc(i, t[55 + i]);
     }
     load_dac(m, e);
-    video_out(0x3C6, 0xFF);
+    port_out(0x3C6, 0xFF);
 
     uint8_t *v = vga_planes();
     bool text = m <= 3 || m == 7;
     if (!keep && v) {
-        if (text) {
+        if (s_log.on) {             /* through the CPU, the mode's window */
+            static const uint16_t window[4] = { 0xA000, 0xA000, 0xB000, 0xB800 };
+            int map = (t[55 + 6] >> 2) & 3;
+            log_entry(LOG_FILL, 0, map < 2 ? 0x8000 : 0x4000, window[map], text ? 0x0720 : 0);
+        } else if (text) {
             for (uint32_t o = 0; o < 0x8000; o += 2) {
                 v[o * 4] = 0x20;
                 v[o * 4 + 1] = 0x07;
@@ -550,7 +777,7 @@ void bios_vga_mode(int m)
     }
     int height = t[2];
     if (text && v) {
-        load_font(rom_font(height), 0, 256, height, 0);
+        load_font_from(0xC000, rom_font_off(height), rom_font(height), 0, 256, height, 0);
     }
     graphics_font(text ? 8 : height);
 
@@ -1015,12 +1242,12 @@ static void palette(x86_t *c)
         }
         break;
     case 0x10:
-        vga_set_dac(X86_REG16(c, X86_BX) & 0xFF, R_DH(c), R_CH(c), R_CL(c));
+        set_dac(X86_REG16(c, X86_BX) & 0xFF, R_DH(c), R_CH(c), R_CL(c));
         break;
     case 0x12:
         for (uint16_t i = 0; i < X86_REG16(c, X86_CX); i++) {
             uint32_t a = es + X86_REG16(c, X86_DX) + i * 3u;
-            vga_set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, x86_read8(c, a), x86_read8(c, a + 1), x86_read8(c, a + 2));
+            set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, x86_read8(c, a), x86_read8(c, a + 1), x86_read8(c, a + 2));
         }
         break;
     case 0x13:                      /* the colour page: attribute mode bit 7, colour select */
@@ -1052,7 +1279,7 @@ static void palette(x86_t *c)
         for (uint16_t i = 0; i < X86_REG16(c, X86_CX); i++) {
             const uint8_t *d = r->dac[(X86_REG16(c, X86_BX) + i) & 0xFF];
             uint8_t g = (uint8_t)((d[0] * 30 + d[1] * 59 + d[2] * 11 + 50) / 100);
-            vga_set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, g, g, g);
+            set_dac((X86_REG16(c, X86_BX) + i) & 0xFF, g, g, g);
         }
         break;
     default:
@@ -1070,21 +1297,31 @@ static void character_generator(x86_t *c)
     switch (al & 0xEF) {
     case 0x00: {                    /* a user font: ES:BP, CX characters from DX, BH rows, block BL */
         int count = X86_REG16(c, X86_CX) > 256 ? 256 : X86_REG16(c, X86_CX);
-        uint32_t src = (c->seg[X86_ES].base + X86_REG16(c, X86_BP)) & 0xFFFFF;
+        uint32_t src = c->seg[X86_ES].base + X86_REG16(c, X86_BP);
         int h = bh ? bh : 16;
-        if (src + (uint32_t)(count * h) > 0x100000) {
+        if (h > 32) {
             return;
         }
-        load_font(pc.ram + src, X86_REG16(c, X86_DX) & 0xFF, count, h, bl & 7);    /* (the first MB: pc.ram's) */
+        if (s_log.on) {
+            load_font_from(c->seg[X86_ES].sel, X86_REG16(c, X86_BP), NULL, X86_REG16(c, X86_DX) & 0xFF, count, h, bl & 7);
+        } else {
+            for (int ch = 0; ch < count; ch++) {
+                uint8_t glyph[32];
+                for (int row = 0; row < h; row++) {
+                    glyph[row] = x86_read8(c, src + (uint32_t)(ch * h + row));
+                }
+                load_font(glyph, (X86_REG16(c, X86_DX) + ch) & 0xFF, 1, h, bl & 7);
+            }
+        }
         height = h;
         break;
     }
     case 0x01:
-        load_font(rom_font(14), 0, 256, 14, bl & 7);
+        load_font_from(0xC000, ROM_FONT14, rom_font(14), 0, 256, 14, bl & 7);
         height = 14;
         break;
     case 0x02:
-        load_font(rom_font(8), 0, 256, 8, bl & 7);
+        load_font_from(0xC000, ROM_FONT8, rom_font(8), 0, 256, 8, bl & 7);
         height = 8;
         break;
     case 0x03:                      /* the block specifier: the character map select register */
@@ -1092,7 +1329,7 @@ static void character_generator(x86_t *c)
         break;
     case 0x04:
         if (is_vga()) {
-            load_font(rom_font(16), 0, 256, 16, bl & 7);
+            load_font_from(0xC000, ROM_FONT16, rom_font(16), 0, 256, 16, bl & 7);
             height = 16;
         }
         break;
@@ -1209,7 +1446,7 @@ static void save_restore(x86_t *c)
         for (uint32_t i = 0; i < sizeof(r); i++) {
             ((uint8_t *)&r)[i] = x86_read8(c, b + i);
         }
-        video_out(0x3C2, r.misc);
+        port_out(0x3C2, r.misc);
         for (int i = 1; i < 5; i++) {
             seq(i, r.seq[i]);
         }
@@ -1224,9 +1461,9 @@ static void save_restore(x86_t *c)
             gc(i, r.gc[i]);
         }
         for (int i = 0; i < 256; i++) {
-            vga_set_dac(i, r.dac[i][0], r.dac[i][1], r.dac[i][2]);
+            set_dac(i, r.dac[i][0], r.dac[i][1], r.dac[i][2]);
         }
-        video_out(0x3C6, r.pel_mask);
+        port_out(0x3C6, r.pel_mask);
         break;
     default:
         return;
