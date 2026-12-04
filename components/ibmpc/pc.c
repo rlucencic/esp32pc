@@ -257,6 +257,17 @@ bool pc_init(const pc_config_t *cfg)
     x86_set_fpu(&pc.cpu, cfg->fpu);
     if (cfg->cpu == X86_80286) {
         x86_set_wait(&pc.cpu, 1);   /* the IBM AT's memory: one wait state */
+    } else if (cfg->cpu >= X86_80386) {
+        /* A 386 board's page-mode DRAM: none in the page used last, ~100 ns
+         * in another (TOPBENCH's 386DX-20 clones: their memory and effective
+         * address times); 4 KB pages, the SX's 2 KB (its 16-bit bus). The ISA
+         * bus's video memory: 360 ns a 16-bit transfer (three clocks of 8.33
+         * MHz), less a DRAM transfer's two
+         */
+        int miss = (int)((cfg->cpu_hz / 1000 * 100 + 500000) / 1000000);
+        x86_set_dram(&pc.cpu, cfg->cpu == X86_80386SX ? 11 : 12, 0, miss);
+        int isa = (int)((cfg->cpu_hz / 1000 * 360 + 500000) / 1000000) - 2;
+        x86_set_slow(&pc.cpu, 0xA0000, 0x20000, isa > 0 ? isa : 0);
     }
     /* the BIOS's traps: in its ROM, or in our option ROMs beside a real one */
     pc.cpu.trap_lo = cfg->bios_rom ? 0xC0000 : 0xF0000;
@@ -832,7 +843,9 @@ void pc_get_machine(pc_machine_t *m)
         return;
     }
     m->protected_mode = pc.cfg.board == PC_AT && (pc.cpu.msw & 1);
-    m->a20 = pc.cfg.board == PC_AT && pc.cpu.addr_mask == 0xFFFFFF;
+    m->v86 = pc.cfg.cpu >= X86_80386 && (pc.cpu.eflags & X86_VM);
+    m->paging = pc.cfg.cpu >= X86_80386 && (pc.cpu.cr0 & X86_CR0_PG);
+    m->a20 = pc.cfg.board == PC_AT && (pc.cpu.addr_mask & 0x100000);
     m->bios_mode = *bda(0x49) & 0x7F;
     m->page = *bda(0x62) & 7;
     m->cursor_col = bda(0x50 + m->page * 2)[0];

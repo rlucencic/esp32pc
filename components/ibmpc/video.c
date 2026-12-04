@@ -178,7 +178,11 @@ static const card_t *card_of(pc_video_t type)
     switch (type) {
     case PC_HERCULES: return &herc_card;
     case PC_EGA: return &ega_card;
+#if PC_V7
+    case PC_VGA: return pc.cfg.svga ? &v7_card : &vga_card;
+#else
     case PC_VGA: return &vga_card;
+#endif
     default: return &cga_card;
     }
 }

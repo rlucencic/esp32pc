@@ -27,17 +27,41 @@
  * enable, the palette), then the DAC (the EGA: 6-bit rgbRGB, read as IRGB
  * in its 200-line modes as the CGA monitor shows them). So the CGA's
  * modes, mode X and other tweaked modes show as on the cards.
+ *
+ * The Video Seven VGA (pc_config_t.svga, off the boards: PC_V7), from its
+ * Technical Reference Manual (V7VGA, chip revisions 0-3, 1988): 1 MB, four
+ * banks of 256 KB as the VGA's planes, its extension registers at sequencer
+ * indexes 80h-FFh while SR6 holds EAh (AEh shuts them; SR6 reads 1 or 0).
+ * The chip revision (SR8Eh/8Fh) 70h: what Windows 3.1's V7VGA.DRV drives
+ * through the banks every revision has (not the HT216's split banks and
+ * raster operations) and V7VDD.386 wants (6F07h's BH 70h or more). Banks:
+ * SRF6 the CPU's write bank (bits 0-1), its read bank (2-3), the CRTC's
+ * (4-5), bit 6 the CRTC's address counting across them, bit 7 the split
+ * screen's from bank 0. SRFC bit 2 the extended 256-colour addressing with
+ * chain-4: linear memory, the address's bits 16 and 17 SRF9 bit 0 and the
+ * misc register's bit 5 (64 KB pages), or bit 16 the window's and 17 the
+ * misc bit's (FC bit 1: 128 KB). SRA0h-A3h the latches, SR83h the
+ * attribute controller's index and flip-flop, CR1Fh CR0Ch XOR EAh. Its
+ * clocks: the misc register's two bits, SRA4h bit 4 and SRF8h bit 0 pick
+ * one of 16. Kept but not acting: the hardware cursor (SR94h, 9Ch-9Fh,
+ * A5h), the foreground/background and masked-write data paths (SRECh-F5h,
+ * FAh-FEh), the interlace and timing extensions (E0h-E3h, FDh).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include "video.h"
 
 #define VRAM_SIZE       0x40000
+#define V7_VRAM         0x100000
+
+/* The extension registers' indexes (SR80h-FFh, ext[] from 0) */
+#define X(i)            v.ext[(i) - 0x80]
 
 static struct {
     vga_regs_t r;
     bool vga;
     uint8_t *vram;
+    uint32_t vram_size;             /* allocated */
     uint8_t seq_index, gc_index, crtc_index;
     bool attr_data;                 /* the next 3C0 write is data */
     uint8_t latch[4];
@@ -54,6 +78,15 @@ static struct {
     bool fast_write, fast_read;
     uint32_t write_planes;          /* bytes of the four planes written (FFh each) */
     uint8_t read_plane;
+    /* The CPU's 256 KB for reads and for writes (the Video Seven's banks; the
+     * VGA's all), chain-4's address within them: (A & amask) | page
+     */
+    uint8_t *rd, *wr;
+    uint32_t amask, page;
+    bool v7, ext_on;                /* the Video Seven, its extensions reached */
+    bool split;                     /* its split banks (SRE0h bit 7) */
+    uint8_t fgbg;                   /* its foreground/background mode (SRFEh bits 2-3: 1 solid, 2 dithered) */
+    uint8_t ext[128];               /* its SR80h-FFh */
 } v;
 
 /* ---- Memory ---- */
@@ -75,12 +108,45 @@ static bool chain4(void)
     return v.vga && (v.r.seq[4] & 0x08);
 }
 
-/* Chain-4 with the graphics controller at its defaults: plain memory */
+/* Chain-4 with the graphics controller at its defaults: plain memory (the
+ * Video Seven's while it reads and writes the same bank)
+ */
 static bool direct(void)
 {
     const uint8_t *g = v.r.gc;
     return chain4() && window_base() == 0xA0000 && (v.r.seq[2] & 0x0F) == 0x0F && g[1] == 0 &&
-           (g[3] & 0x1F) == 0 && (g[5] & 0x0B) == 0 && g[8] == 0xFF;
+           (g[3] & 0x1F) == 0 && (g[5] & 0x0B) == 0 && g[8] == 0xFF && v.rd == v.wr && !v.split && !v.fgbg;
+}
+
+/* The Video Seven's banks and the extended 256-colour modes' address */
+static void banks(void)
+{
+    v.rd = v.wr = v.vram;
+    v.amask = 0x1FFFF;
+    v.page = 0;
+    v.split = false;
+    v.fgbg = 0;
+#if PC_V7
+    if (v.v7) {
+        uint8_t f6 = X(0xF6), fc = X(0xFC);
+        v.split = (X(0xE0) & 0x80) != 0;
+        v.fgbg = (X(0xFE) >> 2) & 3;
+        if (v.fgbg == 3) {
+            v.fgbg = 0;                         /* (invalid) */
+        }
+        v.wr = v.vram + (uint32_t)(f6 & 3) * 0x40000;
+        v.rd = v.vram + (uint32_t)((f6 >> 2) & 3) * 0x40000;
+        if (chain4() && (fc & 0x04)) {
+            v.page = (v.r.misc & 0x20) ? 0x20000 : 0;
+            if (fc & 0x02) {
+                v.amask = 0x1FFFF;              /* 128 KB: bit 16 the window's */
+            } else {
+                v.amask = 0xFFFF;               /* 64 KB: bit 16 SRF9's */
+                v.page |= (X(0xF9) & 1) ? 0x10000 : 0;
+            }
+        }
+    }
+#endif
 }
 
 static void remap(void)
@@ -88,22 +154,64 @@ static void remap(void)
     const uint8_t *g = v.r.gc;
     v.win_base = window_base();
     v.win_size = window_size();
-    bool linear = !chain4() && (v.r.seq[4] & 0x04);
-    v.fast_write = linear && (g[5] & 3) == 0 && g[3] == 0 && g[1] == 0 && g[8] == 0xFF;
+    banks();
+    bool linear = !chain4() && (v.r.seq[4] & 0x04) && !v.split;
+    v.fast_write = linear && (g[5] & 3) == 0 && g[3] == 0 && g[1] == 0 && g[8] == 0xFF && !v.fgbg;
     v.fast_read = linear && !(g[5] & 0x18);
     uint8_t m = v.r.seq[2] & 0x0F;
     v.write_planes = (m & 1 ? 0xFFu : 0) | (m & 2 ? 0xFF00u : 0) | (m & 4 ? 0xFF0000u : 0) | (m & 8 ? 0xFF000000u : 0);
     v.read_plane = g[4] & 3;
-    int want = direct() ? 100 : (v.r.gc[6] >> 2) & 3;
+    /* chain-4 straight in: CPU address A is the bank's (A & amask) | page;
+       the window's 64 KB, or 128 KB with the Video Seven's 128 KB pages */
+    uint32_t size = 0x10000;
+    if (v.amask == 0x1FFFF && v.page) {
+        size = v.win_size;
+    }
+    int want = direct() ? 0x1000 + (int)((v.wr - v.vram + v.page) >> 16) * 2 + (size > 0x10000)
+                        : (v.r.gc[6] >> 2) & 3;
     if (want == v.mapped) {
         return;
     }
     v.mapped = want;
     pc_map(0xA0000, 0x20000, NULL, 0);          /* the card's callbacks */
-    if (want == 100) {
-        pc_map(0xA0000, 0x10000, v.vram, 0);    /* chain-4: CPU address A is vram[A] */
+    if (want >= 0x1000) {
+        pc_map(0xA0000, size, v.wr + v.page, 0);
     }
 }
+
+#if PC_V7
+/* The Video Seven's split banks: A0000h-A7FFFh at SRE8h's 4 KB of linear
+ * memory (a plane's 1 KB), A8000h-AFFFFh at SRE9h's, reads and writes (as
+ * Windows 3.1's V7VGA.DRV copies between them)
+ */
+static uint32_t split_bank(uint32_t a)
+{
+    return (a & 0x8000) ? X(0xE9) : X(0xE8);
+}
+
+/* The planes' offset (18 bits) of window address a, its planar offset o */
+static uint32_t split_offset(uint32_t a, uint32_t o)
+{
+    if (chain4()) {
+        return o & 0x3FFFF;                     /* (o from the linear address already) */
+    }
+    return ((split_bank(a) << 10) + (o & 0x7FFF)) & 0x3FFFF;
+}
+
+/* Its foreground/background modes: each plane's byte from the
+ * foreground and background colours (FAh, FBh) by the pattern (F5h, or the
+ * rotated CPU byte with FEh bit 1), or the foreground latch (ECh-EFh)
+ */
+static uint8_t fgbg(int p, uint8_t d)
+{
+    if (v.fgbg == 2) {
+        return X(0xEC + p);
+    }
+    uint8_t pat = (X(0xFE) & 0x02) ? d : X(0xF5);
+    uint8_t fg = ((X(0xFA) >> p) & 1) ? 0xFF : 0x00, bg = ((X(0xFB) >> p) & 1) ? 0xFF : 0x00;
+    return (uint8_t)((pat & fg) | (~pat & bg));
+}
+#endif
 
 static uint8_t mem_read(void *ctx, uint32_t addr)
 {
@@ -113,15 +221,21 @@ static uint8_t mem_read(void *ctx, uint32_t addr)
         return 0xFF;
     }
     if (v.fast_read) {
-        const uint8_t *m = v.vram + (a & 0xFFFF) * 4;
+        const uint8_t *m = v.rd + (a & 0xFFFF) * 4;
         memcpy(v.latch, m, 4);
         return m[v.read_plane];
     }
     uint32_t o;
     int p;
     if (chain4()) {
-        o = a >> 2;
-        p = a & 3;
+        uint32_t l = (a & v.amask) | v.page;
+#if PC_V7
+        if (v.split) {
+            l = (split_bank(a) << 12) + (a & 0x7FFF);
+        }
+#endif
+        o = l >> 2;
+        p = l & 3;
     } else if (v.r.gc[5] & 0x10) {              /* odd/even */
         o = a & ~1u;
         p = (v.r.gc[4] & 2) | (a & 1);
@@ -129,7 +243,12 @@ static uint8_t mem_read(void *ctx, uint32_t addr)
         o = a;
         p = v.r.gc[4] & 3;
     }
-    const uint8_t *m = v.vram + (o & 0xFFFF) * 4;
+    const uint8_t *m = v.rd + (o & 0xFFFF) * 4;
+#if PC_V7
+    if (v.split) {
+        m = v.vram + split_offset(a, o) * 4;
+    }
+#endif
     memcpy(v.latch, m, 4);
     if (v.r.gc[5] & 0x08) {                     /* read mode 1: colour compare */
         uint8_t res = 0xFF;
@@ -152,15 +271,21 @@ static void mem_write(void *ctx, uint32_t addr, uint8_t val)
     }
     if (v.fast_write) {
         /* the planes' four bytes at once (interleaved, so aligned) */
-        uint32_t *m = (uint32_t *)(void *)(v.vram + (a & 0xFFFF) * 4);
+        uint32_t *m = (uint32_t *)(void *)(v.wr + (a & 0xFFFF) * 4);
         *m = (*m & ~v.write_planes) | (val * 0x01010101u & v.write_planes);
         return;
     }
     uint32_t o;
     uint8_t planes;
     if (chain4()) {
-        o = a >> 2;
-        planes = (uint8_t)((1u << (a & 3)) & v.r.seq[2]);
+        uint32_t l = (a & v.amask) | v.page;
+#if PC_V7
+        if (v.split) {
+            l = (split_bank(a) << 12) + (a & 0x7FFF);
+        }
+#endif
+        o = l >> 2;
+        planes = (uint8_t)((1u << (l & 3)) & v.r.seq[2]);
     } else if (!(v.r.seq[4] & 0x04)) {          /* odd/even: even addresses planes 0, 2 */
         o = a & ~1u;
         planes = v.r.seq[2] & ((a & 1) ? 0x0A : 0x05);
@@ -172,7 +297,12 @@ static void mem_write(void *ctx, uint32_t addr, uint8_t val)
     if (!planes) {
         return;
     }
-    uint8_t *m = v.vram + (o & 0xFFFF) * 4;
+    uint8_t *m = v.wr + (o & 0xFFFF) * 4;
+#if PC_V7
+    if (v.split) {
+        m = v.vram + split_offset(a, o) * 4;
+    }
+#endif
     const uint8_t *g = v.r.gc;
     int mode = g[5] & 3, rot = g[3] & 7, func = (g[3] >> 3) & 3;
     uint8_t mask = g[8];
@@ -199,6 +329,11 @@ static void mem_write(void *ctx, uint32_t addr, uint8_t val)
             src = ((g[1] >> p) & 1) ? (((g[0] >> p) & 1) ? 0xFF : 0x00) : d;
             break;
         }
+#if PC_V7
+        if (v.fgbg) {
+            src = fgbg(p, d);       /* the Video Seven's in place of set/reset's */
+        }
+#endif
         switch (func) {
         case 1: src &= v.latch[p]; break;
         case 2: src |= v.latch[p]; break;
@@ -246,6 +381,96 @@ static uint8_t status1(void)
     return (uint8_t)((off ? 0x01 : 0) | (retrace ? 0x08 : 0));
 }
 
+/* ---- The Video Seven's extension registers ---- */
+
+#if PC_V7
+static uint8_t ext_read(uint8_t i)
+{
+    if (i == 0x06) {
+        return v.ext_on ? 1 : 0;
+    }
+    if (i < 0x80 || !v.ext_on) {
+        return 0xFF;
+    }
+    switch (i) {
+    case 0x83:                      /* the attribute controller's index, bit 7 its flip-flop */
+        return (uint8_t)(v.r.attr_index | (v.attr_data ? 0x80 : 0));
+    case 0x8E: case 0x8F:
+        return 0x70;                /* the chip revision: V7VGA 1-3 */
+    case 0xA0: case 0xA1: case 0xA2: case 0xA3:
+        return v.latch[i - 0xA0];
+    case 0xF0:                      /* a read starts the fast loads over */
+        X(0xF1) &= (uint8_t)~0x30;
+        return X(0xF0);
+    case 0xF2:
+        X(0xF1) &= (uint8_t)~0x03;
+        return X(0xF2);
+    case 0xF9:
+        return X(0xF9) & 1;
+    case 0xFF:
+        return (uint8_t)(X(0xFF) | 0x80);       /* in a 16-bit slot */
+    default:
+        return X(i);
+    }
+}
+
+static void ext_write(uint8_t i, uint8_t val)
+{
+    if (i == 0x06) {
+        if (val == 0xEA) {
+            v.ext_on = true;
+        } else if (val == 0xAE) {
+            v.ext_on = false;
+        }
+        return;
+    }
+    if (i < 0x80 || !v.ext_on || i == 0x83 || i == 0x8E || i == 0x8F) {
+        return;
+    }
+    switch (i) {
+    case 0xA0: case 0xA1: case 0xA2: case 0xA3:
+        v.latch[i - 0xA0] = val;
+        break;
+    case 0xEA:                      /* the switch strobe: the switches to F7 */
+        X(0xF7) = 0x00;
+        break;
+    case 0xF0: {                    /* the foreground latches, one after another */
+        int n = (X(0xF1) >> 4) & 3;
+        X(0xEC + n) = val;
+        X(0xF1) = (uint8_t)((X(0xF1) & ~0x30) | ((n + 1) & 3) << 4);
+        break;
+    }
+    case 0xF2: {                    /* the memory latches */
+        int n = X(0xF1) & 3;
+        v.latch[n] = val;
+        X(0xF1) = (uint8_t)((X(0xF1) & ~0x03) | ((n + 1) & 3));
+        break;
+    }
+    default:
+        break;
+    }
+    X(i) = val;
+    switch (i) {
+    case 0xF6:
+        v.r.xf6 = val;
+        remap();
+        break;
+    case 0xFC:
+        v.r.xfc = val;
+        remap();
+        break;
+    case 0xF9: case 0xFF: case 0xE0: case 0xE8: case 0xE9: case 0xFE:
+        remap();
+        break;
+    case 0xA4: case 0xF8:
+        video_timing_changed();     /* the clock */
+        break;
+    default:
+        break;
+    }
+}
+#endif
+
 static bool in(uint16_t port, uint8_t *val)
 {
     if (port < 0x3B0 || port > 0x3DF) {
@@ -261,6 +486,9 @@ static bool in(uint16_t port, uint8_t *val)
     } else if (port == cr + 5) {
         if (v.vga || (v.crtc_index >= 0x0C && v.crtc_index <= 0x0F)) {
             *val = v.crtc_index < 25 ? v.r.crtc[v.crtc_index] : 0xFF;
+        }
+        if (v.v7 && v.crtc_index == 0x1F) {
+            *val = v.r.crtc[0x0C] ^ 0xEA;       /* the Video Seven's identification */
         }
     } else if (port == cr + 0x0A) {
         *val = status1();
@@ -293,6 +521,11 @@ static bool in(uint16_t port, uint8_t *val)
         if (v.vga && v.seq_index < 5) {
             *val = v.r.seq[v.seq_index];
         }
+#if PC_V7
+        else if (v.v7) {
+            *val = ext_read(v.seq_index);
+        }
+#endif
         break;
     case 0x3C6:
         if (v.vga) {
@@ -392,6 +625,9 @@ static bool out(uint16_t port, uint8_t val)
     case 0x3C2:
         v.r.misc = val;
         video_timing_changed();
+        if (v.v7) {
+            remap();                /* bit 5: the extended 256-colour modes' page */
+        }
         break;
     case 0x3C4:
         /* the whole index: 5 and up are no register (Windows 3.1's VDD
@@ -408,6 +644,11 @@ static bool out(uint16_t port, uint8_t val)
             }
             remap();
         }
+#if PC_V7
+        else if (v.v7) {
+            ext_write(v.seq_index, val);
+        }
+#endif
         break;
     case 0x3C6:
         v.r.pel_mask = val;
@@ -454,6 +695,20 @@ static bool out(uint16_t port, uint8_t val)
 
 /* ---- Timing ---- */
 
+#if PC_V7
+/* The Video Seven's 16 clocks: the misc register's bits 2-3, SRA4h bit 4
+ * and SRF8h bit 0 (the VGA's two first; the rest those its BIOS's modes
+ * take, bios_vga.c: a 256-colour pixel two dots, as the VGA's)
+ */
+static const uint32_t v7_clock[16] = {
+    25175000, 28322000, 25175000, 25175000, 50350000, 32500000, 65000000, 40000000,
+    44900000, 36000000, 80000000, 75000000, 100000000, 108000000, 130000000, 120000000,
+};
+#endif
+
+/* The widest picture drawn (the Video Seven's 132 9-dot columns) */
+#define MAX_WIDTH       (PC_V7 ? 132 * 9 : 1024)
+
 static void geometry(const adapter_t *a, geometry_t *g)
 {
     (void)a;
@@ -462,6 +717,16 @@ static void geometry(const adapter_t *a, geometry_t *g)
     static const uint32_t vga_clock[4] = { 25175000, 28322000, 25175000, 25175000 };
     static const uint32_t ega_clock[4] = { 14318180, 16257000, 14318180, 14318180 };
     uint32_t clock = (v.vga ? vga_clock : ega_clock)[(r->misc >> 2) & 3];
+    int max_dots = 2000, max_lines = 700, max_w = 1024, max_h = 700;
+#if PC_V7
+    if (v.v7) {
+        clock = v7_clock[((r->misc >> 2) & 3) | ((X(0xA4) >> 2) & 4) | (X(0xF8) & 1) << 3];
+        max_dots = 4000;            /* 1024 x 768's 2688 */
+        max_lines = 1100;
+        max_w = MAX_WIDTH;
+        max_h = 1024;
+    }
+#endif
     if (r->seq[1] & 0x08) {
         clock /= 2;                 /* the dot clock halved: 320 and 360 wide */
     }
@@ -472,7 +737,7 @@ static void geometry(const adapter_t *a, geometry_t *g)
     g->char_w = cw;
     g->dots_line = htotal * cw;
     g->lines = vtotal;
-    if (g->dots_line < 300 || g->dots_line > 2000 || g->lines < 200 || g->lines > 700) {
+    if (g->dots_line < 300 || g->dots_line > max_dots || g->lines < 200 || g->lines > max_lines) {
         g->dots_line = 800;         /* not set up (yet): the VGA's 31.5 kHz, 70 Hz */
         g->lines = 449;
         g->dot_hz = 25175000;
@@ -480,8 +745,8 @@ static void geometry(const adapter_t *a, geometry_t *g)
     int chars = c[1] + 1;
     int w = !(r->gc[6] & 1) ? chars * cw : (r->gc[5] & 0x40) ? chars * 4 : chars * 8;
     int h = display_lines(r, v.vga);
-    g->width = w >= 160 && w <= 1024 ? w : 640;
-    g->height = h >= 100 && h <= 700 ? h : 400;
+    g->width = w >= 160 && w <= max_w ? w : 640;
+    g->height = h >= 100 && h <= max_h ? h : 400;
 }
 
 /* ---- Pictures ---- */
@@ -512,6 +777,42 @@ static PC_DRAW_HOT uint16_t colour(const vga_regs_t *r, bool vga, uint8_t pal)
     return rgb565(r->dac[i][0], r->dac[i][1], r->dac[i][2]);
 }
 
+/* A character clock's address in the planes: the CRTC's counter m in its
+ * doubleword, word or byte mode, the CGA's and Hercules' banks
+ */
+static PC_DRAW_HOT inline uint32_t clock_address(uint32_t m, bool dw, bool word, uint8_t mc, int rs)
+{
+    uint32_t a;
+    if (dw) {
+        a = m;                      /* (chain-4's linear layout: offset A >> 2) */
+    } else if (word) {
+        a = m << 1 | ((m >> ((mc & 0x20) ? 15 : 13)) & 1);
+    } else {
+        a = m;
+    }
+    if (!(mc & 0x01)) {
+        a = (a & ~0x2000u) | (uint32_t)(rs & 1) << 13;      /* the CGA's banks */
+    }
+    if (!(mc & 0x02)) {
+        a = (a & ~0x4000u) | (uint32_t)(rs & 2) << 13;      /* Hercules' */
+    }
+    return a;
+}
+
+#if PC_V7
+/* The value the attribute controller sends the DAC for a 16-colour pixel
+ * (colour()'s, the pel mask not yet)
+ */
+static uint8_t attr_value(const vga_regs_t *r, uint8_t px)
+{
+    uint8_t i = r->attr[px & r->attr[0x12] & 0x0F] & 0x3F;
+    if (r->attr[0x10] & 0x80) {
+        i = (uint8_t)((i & 0x0F) | (r->attr[0x14] & 3) << 4);
+    }
+    return (uint8_t)(i | (r->attr[0x14] & 0x0C) << 4);
+}
+#endif
+
 static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, uint16_t *dst)
 {
     const vga_regs_t *r = &p->vga;
@@ -539,6 +840,21 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
     }
     int row = sl / (msl + 1), rs = sl % (msl + 1);
     uint32_t start = split ? 0 : (uint32_t)((c[0x0C] << 8 | c[0x0D]) + ((c[8] >> 5) & 3));
+    /* the address within 64 KB of the planes (the Video Seven's: in the
+       CRTC's bank, or counting across the four with SRF6 bit 6; below the
+       split from bank 0 with bit 7, else from the CRTC's) */
+    uint32_t wrap = 0xFFFF, bank = 0, font_bank = 0;
+#if PC_V7
+    if (r->v7) {
+        font_bank = (uint32_t)(r->xf6 & 0x30) << 12;
+        if (r->xf6 & 0x40) {
+            wrap = 0x3FFFF;
+            start += split && (r->xf6 & 0x80) ? 0 : font_bank;
+        } else {
+            bank = font_bank;
+        }
+    }
+#endif
     uint32_t ma = start + (uint32_t)row * c[0x13] * 2;
     uint8_t mc = c[0x17];
     bool word = !(mc & 0x40), dw = vga && (c[0x14] & 0x40);
@@ -560,11 +876,13 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
     for (int i = 0; i < 16; i++) {
         pal[i] = colour(r, vga, r->attr[i]);
     }
-    static uint16_t line[(132 + 2) * 9];
+    /* (the Video Seven's 1024 256-colour pixels: 256 character clocks) */
+    enum { MAX_CLOCKS = PC_V7 ? 262 : 132 };
+    static uint16_t line[(MAX_CLOCKS + 2) * 9];
     uint16_t *o = line;
     int clocks = chars + (pan ? 1 : 0);
-    if (clocks > 132) {
-        clocks = 132;
+    if (clocks > MAX_CLOCKS) {
+        clocks = MAX_CLOCKS;
     }
     uint32_t cursor = (uint32_t)(c[0x0E] << 8 | c[0x0F]);
     int cs = c[0x0A] & 0x1F, ce = c[0x0B] & 0x1F;
@@ -593,21 +911,8 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
 
     for (int i = 0; i < clocks; i++) {
         uint32_t m = ma + (uint32_t)(i / div);
-        uint32_t a;
-        if (dw) {
-            a = m;                  /* (chain-4's linear layout: offset A >> 2) */
-        } else if (word) {
-            a = m << 1 | ((m >> ((mc & 0x20) ? 15 : 13)) & 1);
-        } else {
-            a = m;
-        }
-        if (!(mc & 0x01)) {
-            a = (a & ~0x2000u) | (uint32_t)(rs & 1) << 13;      /* the CGA's banks */
-        }
-        if (!(mc & 0x02)) {
-            a = (a & ~0x4000u) | (uint32_t)(rs & 2) << 13;      /* Hercules' */
-        }
-        const uint8_t *pl = vram + (a & 0xFFFF) * 4;
+        uint32_t a = clock_address(m, dw, word, mc, rs);
+        const uint8_t *pl = vram + ((a & wrap) | bank) * 4;
         if (c256) {
             for (int k = 0; k < 4; k++) {
                 *o++ = pal256[pl[k]];
@@ -635,7 +940,7 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
             int blk = (at & 8) ? blk_a : blk_b;
             uint32_t font = vga ? (blk < 4 ? (uint32_t)blk * 0x4000 : (uint32_t)(blk - 4) * 0x4000 + 0x2000)
                                 : (uint32_t)blk * 0x4000;
-            uint32_t bits = rs < 32 ? vram[((font + ch * 32u + (uint32_t)rs) & 0xFFFF) * 4 + 2] : 0;
+            uint32_t bits = rs < 32 ? vram[(((font + ch * 32u + (uint32_t)rs) & 0xFFFF) | font_bank) * 4 + 2] : 0;
             int fg = at & 0x0F, bg = at >> 4;
             if (r->attr[0x10] & 0x08) {         /* bit 7 blinks */
                 if ((bg & 8) && blink_off) {
@@ -661,6 +966,49 @@ static PC_DRAW_HOT void render(const picture_t *p, const uint8_t *vram, int y, u
             }
         }
     }
+#if PC_V7
+    /* The Video Seven's pointer over the graphics modes: each of its 32
+     * pixels the screen's value ANDed with its AND bit, XORed with its XOR
+     * bit (black, white, the screen, inverted), on its way to the DAC; x in
+     * dots (a 256-colour pixel two), double scanned with the picture
+     */
+    int pline = y - r->ptr_y;
+    if (dscan) {
+        pline = pline < 0 ? -1 : pline >> 1;
+    }
+    if (r->v7 && r->ptr_on && graphics && pline >= 0 && pline < 32) {
+        int x0 = c256 ? r->ptr_x >> 1 : r->ptr_x, per = c256 ? 4 : 8;
+        for (int b = 0; b < 32 && x0 + b < w; b++) {
+            int sh = 7 - (b & 7);
+            bool and_bit = (r->ptr[pline * 4 + (b >> 3)] >> sh) & 1;
+            bool xor_bit = (r->ptr[128 + pline * 4 + (b >> 3)] >> sh) & 1;
+            if (and_bit && !xor_bit) {
+                continue;           /* (the screen) */
+            }
+            uint8_t value = 0;
+            if (and_bit) {
+                int at = x0 + b + pan, k = at % per;
+                uint32_t a = clock_address(ma + (uint32_t)(at / per / div), dw, word, mc, rs);
+                const uint8_t *pl = vram + ((a & wrap) | bank) * 4;
+                if (c256) {
+                    value = pl[k];
+                    if (r->attr[0x10] & 0x40) {
+                        value = (uint8_t)((r->attr[value >> 4] & 0x0F) << 4 | (r->attr[value & 15] & 0x0F));
+                    }
+                } else if (r->gc[5] & 0x20) {
+                    int s2 = 6 - (k & 3) * 2;
+                    value = attr_value(r, (uint8_t)(((pl[k >> 2] >> s2) & 3) | ((pl[(k >> 2) + 2] >> s2) & 3) << 2));
+                } else {
+                    int s1 = 7 - k;
+                    value = attr_value(r, (uint8_t)(((pl[0] >> s1) & 1) | ((pl[1] >> s1) & 1) << 1 |
+                                                    ((pl[2] >> s1) & 1) << 2 | ((pl[3] >> s1) & 1) << 3));
+                }
+            }
+            uint8_t out = (uint8_t)((value ^ (xor_bit ? 0xFF : 0)) & r->pel_mask);
+            line[x0 + b + pan] = rgb565(r->dac[out][0], r->dac[out][1], r->dac[out][2]);
+        }
+    }
+#endif
     memcpy(dst, line + pan, (size_t)w * sizeof(uint16_t));
 }
 
@@ -702,12 +1050,30 @@ static void span(const picture_t *p, uint32_t *from, uint32_t *to)
             hi = font + 0x2000 > hi ? font + 0x2000 : hi;
         }
     }
-    if (hi > 0x10000) {
-        lo = 0;                     /* (wraps) */
-        hi = 0x10000;
+    uint32_t wrap = 0x10000, bank = 0;
+#if PC_V7
+    if (r->v7) {                    /* (render()'s banks) */
+        uint32_t crtc_bank = (uint32_t)(r->xf6 & 0x30) << 12;
+        if (r->xf6 & 0x40) {
+            wrap = 0x40000;
+            uint32_t lo_bank = lc < p->height && (r->xf6 & 0x80) ? 0 : crtc_bank;
+            hi += crtc_bank;
+            lo += lo_bank;
+            if (!(r->gc[6] & 1)) {
+                lo = lo < crtc_bank ? lo : crtc_bank;   /* (the fonts in the CRTC's bank) */
+                hi = hi > crtc_bank + 0x10000 ? hi : crtc_bank + 0x10000;
+            }
+        } else {
+            bank = crtc_bank;
+        }
     }
-    *from = lo * 4;
-    *to = hi * 4;
+#endif
+    if (hi > wrap) {
+        lo = 0;                     /* (wraps) */
+        hi = wrap;
+    }
+    *from = (lo + bank) * 4;
+    *to = (hi + bank) * 4;
 }
 
 static const char *mode_name(const adapter_t *a)
@@ -783,6 +1149,17 @@ static void apply(picture_t *p, const change_t *ch)
 static void save(vga_regs_t *r)
 {
     *r = v.r;
+#if PC_V7
+    r->ptr_on = v.v7 && (X(0xA5) & 0x80);
+    if (r->ptr_on) {
+        /* the pattern: 64 offsets of the planes from C000h + SR94h x 64 in
+           SRFFh's bank (bits 5-6), 32 AND rows then 32 XOR rows */
+        r->ptr_x = (uint16_t)((X(0x9C) & 7) << 8 | X(0x9D));
+        r->ptr_y = (uint16_t)((X(0x9E) & 3) << 8 | X(0x9F));
+        uint32_t o = (uint32_t)(X(0xFF) & 0x60) << 11 | 0xC000 | (uint32_t)X(0x94) << 6;
+        memcpy(r->ptr, v.vram + o * 4, sizeof(r->ptr));
+    }
+#endif
 }
 
 static const uint8_t *memory(void)
@@ -830,18 +1207,28 @@ void vga_state_put(const void *from)
     video_timing_changed();
 }
 
-static void reset(bool vga)
+static void reset(bool vga, bool v7)
 {
+    uint32_t size = v7 ? V7_VRAM : VRAM_SIZE;
+    if (v.vram && v.vram_size < size) {
+        free(v.vram);
+        v.vram = NULL;
+    }
     if (v.vram == NULL) {
-        v.vram = pc_calloc_pages(VRAM_SIZE);     /* (mode 13h maps it in the page table) */
+        v.vram = pc_calloc_pages(size);         /* (mode 13h maps it in the page table) */
+        v.vram_size = v.vram ? size : 0;
     }
     uint8_t *vram = v.vram;
+    uint32_t vram_size = v.vram_size;
     memset(&v, 0, sizeof(v));
     v.vram = vram;
+    v.vram_size = vram_size;
     if (vram) {
-        memset(vram, 0, VRAM_SIZE);
+        memset(vram, 0, size);
     }
     v.vga = vga;
+    v.v7 = v7 && vram_size >= V7_VRAM;
+    v.r.v7 = v.v7;
     v.r.misc = 0x67;                /* colour: the CRTC at 3D4 */
     v.r.seq[2] = 0x0F;
     v.r.seq[4] = 0x02;
@@ -856,13 +1243,20 @@ static void reset(bool vga)
 
 static void ega_map(void)
 {
-    reset(false);
+    reset(false, false);
 }
 
 static void vga_map(void)
 {
-    reset(true);
+    reset(true, false);
 }
+
+#if PC_V7
+static void v7_map(void)
+{
+    reset(true, true);
+}
+#endif
 
 const card_t ega_card = {
     .vram = 0,
@@ -897,3 +1291,22 @@ const card_t vga_card = {
     .save = save,
     .span = span,
 };
+
+#if PC_V7
+const card_t v7_card = {
+    .vram = 0,
+    .vram_size = V7_VRAM,
+    .map = v7_map,
+    .in = in,
+    .out = out,
+    .geometry = geometry,
+    .render = render,
+    .mode_name = mode_name,
+    .apply = apply,
+    .memory = memory,
+    .mem_read = mem_read,
+    .mem_write = mem_write,
+    .save = save,
+    .span = span,
+};
+#endif

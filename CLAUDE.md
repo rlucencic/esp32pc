@@ -63,8 +63,8 @@ shared with the other projects: after another one, a full `flash`.
 | `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
 | `speaker.c` | The PC speaker: each 44.1 kHz sample the share of its time the cone was pushed (port 61h bit 1 and channel 2's output, the square wave worked out), caught up when the timer or port 61h change and at the frame's end; a high pass; the BIOS's bell |
 | `video.c`, `video.h` | Timing from the card's totals, the picture copies (the part of the card's memory a picture shows), registers changed mid-picture (applied per line), drawing's lock, the presenter's line keys and the blinking's phase (the boards) |
-| `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC) |
-| `bios.c`, `bios_video.c`, `bios_vga.c`, `bios_disk.c`, `bios_kbd.c` | The built-in BIOS: the ROM (IBM's entry points, tables, the 8x8 font), POST, INT 10h (CGA/MDA, and the EGA's and VGA's with their video ROM at C0000h), 13h, 14h, 15h, 09h/16h and the rest; a real BIOS's option ROMs |
+| `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC), off the boards the Video Seven VGA's extensions (1 MB, banks, its pointer) |
+| `bios.c`, `bios_video.c`, `bios_vga.c`, `bios_disk.c`, `bios_kbd.c` | The built-in BIOS: the ROM (IBM's entry points, tables, the 8x8 font), POST, INT 10h (CGA/MDA, and the EGA's and VGA's with their video ROM at C0000h; the Video Seven's modes, AH=6Fh and VESA's 4Fh), 13h, 14h, 15h, 09h/16h and the rest; a real BIOS's option ROMs |
 | `disk.c` | Floppy and hard disk images, blank formatted ones |
 | `folder.c` | A folder on the SD card as a read-only FAT16 hard disk, its sectors made up as they're read |
 | `font.c` | IBM's character sets from the Ultimate Oldschool PC Font Pack (CC BY-SA 4.0), made by `tools/fon2c.py` |
@@ -322,7 +322,12 @@ shared with the other projects: after another one, a full `flash`.
 8088/8086/286 loops (which stayed as they were: the suites, the test
 programs and MS-DOS, Windows 3.0 and 3.1 and OS/2 frame for frame, the
 Tab5's benchmark at 12 MHz core 1 72-73% against 73-74%), compiled where
-`X86_HAS_386` (the P4, the host, sdlemu). Real mode and 32-bit protected
+`X86_HAS_386`: the host and sdlemu (sdlpc's 386 machine), on neither board.
+The Tab5 ran it below real time (2026-12-04, its firmware with a 386
+machine: the benchmark at 56% on an SX-16, 43% on a DX-20, 27% on a DX-33,
+core 1 at 100%; OS/2 on the DX-20 25%): the engine costs what the 286's
+does an instruction (~103 P4 clocks), but a DX-20 runs 3.5 times as many a
+second as the 286-12. The user's call: no 386 on the Tab5. Real mode and 32-bit protected
 mode so far (2026-12-04): operand and address size per instruction, FS,
 GS, the new instructions, 32-bit lazy flags (the carry from the operands
 and result), CR0/2/3, DR0-7, TR6/7, the 15-byte limit; descriptors with
@@ -334,7 +339,7 @@ to real mode by clearing PE (the caches kept: "unreal" segments); paging
 as the 386 has it; the segment windows off while paging is on) and V86
 mode (by IRETD or a task switch, the IOPL-sensitive instructions, the I/O
 bitmap always, interrupts to a ring 0 386 gate with the segments pushed
-and nulled); clocks are placeholders. Not offered on the boards yet; the host's `PC_CPU=386` with
+and nulled); time as below. On the host `PC_CPU=386` (`386sx` the SX) with
 `PC_MACHINE=at`: `pm.S` (on a 386 its last line is PE cleared with ES's
 cache kept instead of LOADALL), `pm32.S`, `paging.S` and `v86.S` pass,
 MS-DOS 6.22 with HIMEM.SYS and SMARTDRV, with EMM386 RAM too (DOS in V86
@@ -418,12 +423,124 @@ pseudo-NaNs (it refuses what the 287 normalizes), its clocks (the 287's).
 QBasic's SIN, COS, ATN, SQR, EXP and LOG print right in DOS and in a DOS
 box under 386 Enhanced Mode (`FPU=1` with `pcrun386.py`).
 
+Time and addresses (2026-12-04). The clocks are Intel's 386DX table's,
+the register and memory forms apart, MUL and IMUL's early out (by the
+multiplier's top bit), the strings' start and rounds, I/O, interrupts
+and segment loads by mode, Intel's +m on a transfer of control as 2 (the
+next instruction's components); faults cost an INT's. The bus
+(`x86_set_dram()`, `x86_set_slow()`): an access across the DX's
+doubleword (the SX's word, and every doubleword) a transfer more, 2
+clocks; page-mode DRAM, the board's (`pc.c`): no wait state in the DRAM
+page used last (4 KB, the SX's 2 KB), ~100 ns in another (2 at 20 MHz, 3
+at 33); a prefetch queue, 16 bytes: an instruction's code costs bus time
+(4 bytes a transfer, the SX's 2; a page miss after data elsewhere), what
+the instruction left of its clocks after its own transfers pays for it,
+else it waits; a jump empties it. The ISA bus's video memory (A0000-BFFFF)
+360 ns a 16-bit transfer. Read against TOPBENCH 0.40c (Trixter's,
+github.com/MobyGamer/TOPBENCH, MIT; its DATABASE.INI has real machines'
+times: `~/Development/pc-dl/topbench-2026-12-04/`, `TOPBENCH /i` on a copy
+of `dos622-fresh.hdd` through mtools): the DX-20 scores 53 (real clones
+46-60: Memory 320 µs against 326-393, effective addressing 156 against
+140-155, opcodes 124 against 134-176, video 214 against 200-422), the
+DX-33 73 (71-90), the SX-16 38 (21-35), SX-20 47 (39-45), SX-25 52
+(46-47). Uniform wait states fit neither: 0 matched the block moves, but
+straight code (its fetch and data in different pages) wanted 2, as
+page-mode DRAM gives. The SingleStepTests' 386EX traces (a 16-bit bus,
+no wait states, from an empty queue to a HLT that takes ~14) agree: `ssts
+-m 386sx -t`, each opcode file's cycles less clocks, 14 for the short
+ones, the median ~17 now (24.5 before). The 286 isn't changed (TODO 2:
+it's 25-40% fast). The host takes 26% less time for a 20 MHz 386 than
+before (fewer instructions a second, as the real one runs).
+The addresses: the DX's bus is 32 bits (its mask FFFFFFFFh, A20 clearing
+bit 20 of the physical address), past 16 MB nothing (FFh) but the top 64
+KB of 4 GB, the ROM's copy at FF0000h (its reset at FFFFFFF0h reaches the
+BIOS so); the SX's 24 bits. INT 15h AH=87h takes the DX's bases' top
+bytes. `bus386.S` checks both.
+
+Its speed in sdlpc on the Pi 5 (2026-12-04, headless, the DX-33 with the
+Video Seven, `pi.sh`'s trees): 100% everywhere tried, the emulation's
+thread at 12% of a core for the benchmark floppy (5.4 million
+instructions a second), 12-14% for TOPBENCH looping in DOS and 19-20% in
+a DOS box under 386 Enhanced Mode (both ~6 million: V86 with paging, every
+access through the TLB, half again an instruction), 19-20% for Windows 3.1
+at 1024 x 768 x 256 idling (its own idle loop runs ~3 million a second
+there) and with Flying Windows (the window's thread 13-24% for its 15-28
+pictures a second). DOS at its prompt took 41% until the segment windows'
+walk was bounded (the lessons): 12% now.
+
+The BIOS's writes to its data area (keys, ticks, the cursor) go straight
+to RAM: in V86 mode with paging `bios_trap()` writes a byte of page 0
+again through the CPU, its D bit set as a real BIOS's writes set it.
+Windows 3.1 keeps each DOS box's instanced data (the keyboard buffer's
+pointers) and saves it at a switch only from a page written: a key the
+BIOS put there was lost whenever nothing else had written page 0 (letters
+typed into a DOS box gone, Enter not, by the run's timing).
+
+## The Video Seven VGA (sdlpc's 386)
+
+The user's choice for the 386's Super VGA (2026-12-04): a Video Seven VGA
+with 1 MB, whose drivers are on Windows 3.1's own disks (V7VGA.DRV: 640 x
+480, 720 x 512, 800 x 600 and 1024 x 768 in 256 colours, V7VDD.386 for 386
+Enhanced Mode; SUPERVGA.DRV's 800 x 600 x 16 finds it too). `pc_config_t.svga`
+with `PC_VGA`; compiled where `PC_V7` (`video.h`: off the boards, as the
+386), elsewhere a plain VGA. The host's `PC_VIDEO=v7`, sdlpc's Video row's
+"Video 7" (the 386 machine's only, its default).
+
+From its Technical Reference Manual (V7VGA, chip revisions 0-3, 1988;
+bitsavers), its chip revision 70h (what V7VDD.386 wants from INT 10h
+6F07h: BH 70h or more, CX 0): the extension registers at sequencer
+indexes 80h-FFh while SR6 holds EAh; four banks of 256 KB as the VGA's
+planes (SRF6h: the CPU's write and read banks, the CRTC's, bit 6 its
+counter across them, bit 7 the split screen's from bank 0); SRFCh bit 2
+the extended 256-colour addressing (with chain-4: linear memory, the
+address's bits 16-17 SRF9h bit 0 and the misc register's bit 5); the
+latches at SRA0h-A3h; the foreground/background data path (SRFEh: solid
+colours FAh/FBh by a pattern, or the dithered foreground latches ECh-EFh,
+in place of set/reset's output); the split banks (SRE0h bit 7: A0000h's
+32 KB at SRE8h x 4 KB, A8000h's at SRE9h's: an HT208's, but V7VGA.DRV
+copies through them whatever revision it finds); the hardware pointer
+(SRA5h bit 7, SR94h and SRFFh bits 5-6 where its 32 AND then 32 XOR rows
+are, SR9Ch-9Fh where it is: x in dots, a 256-colour pixel two; drawn as
+the screen's value ANDed and XORed on its way to the DAC: Windows' mouse
+pointer); CR1Fh (CR0Ch XOR EAh), SR83h (the attribute index, the
+flip-flop in bit 7); 16 clocks (the misc register's two bits, SRA4h bit 4,
+SRF8h bit 0: ours, `vga.c`'s `v7_clock`). Not acting: masked writes (VRAM
+cards': ours is DRAM, 6F07h says so), the HT216's raster operations and
+colour expansion (SRC8h-CFh: V7VGA.DRV uses them only on chips 7760h-7764h),
+interlace, the pointer in text modes.
+
+Its BIOS (`bios_vga.c`): INT 10h 6F00h ('V7'), 6F01h, 6F04h (the mode and
+its size: SUPERVGA.DRV checks 62h with it), 6F05h (any mode; AH=00h takes
+them too), 6F07h; modes 40h-45h (80 x 43, 132 x 25, 132 x 43, 80 x 60, 100
+x 60, 132 x 28 text), 60h-62h and 65h (752 x 410, 720 x 540, 800 x 600,
+1024 x 768 in 16 colours), 66h-6Ah (640 x 400, 640 x 480, 720 x 540, 800 x
+600, 1024 x 768 in 256), each with the extension registers its manual's
+tables give; the CRTC's values worked out from VESA's timings (the scanned
+tables weren't readable), 1024 x 768 x 256 inside the VGA's 8-bit
+horizontal registers at 100 MHz (a short blank; real chips added overflow
+bits). VESA 1.2 on top: 4F00h-4F07h, modes 100h-105h and 108h-10Ah, one
+64 KB window, its function in the ROM (4F05h through INT 10h). A mode set
+clears the 1 MB (in V86 mode bank by bank through the log, as the CPU
+would); standard modes set the extension registers back to 0.
+
+Checked (2026-12-04, host): `v7.S` (below), Windows 3.1 on the 386 (a copy
+of `win31-386.hdd` with V7VGA.DRV, V7VDD.386 and V7VGA.3GR copied in by
+mtools and SYSTEM.INI as Setup's "Video 7 1Mb, 1024x768 256 colors (Small
+fonts)" writes it: `display.drv=v7vga.drv`, `386grabber=v7vga.3gr`,
+`[386Enh] display=v7vdd.386`, `[v7vga.drv] WidthXHeight=1024x768`,
+`FontSize=small`): Program Manager in 386 Enhanced Mode at all four sizes
+and in Standard Mode at 1024 x 768, the pointer followed to the corner, a
+full-screen DOS box (DIR) and back; SUPERVGA.DRV at 800 x 600 x 16; sdlpc
+headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
+`~/Development/pc-dl/win31-2026-12-03/win31-v7.hdd`.
+
 ## Testing
 
 - **Host build**: `make -C components/ibmpc/host`, then `build/pc_host
   [frames] [out.ppm]` with `PC_FLOPPY_A/B`, `PC_HD`, `PC_HD2`,
-  `PC_VIDEO=cga|herc|ega|vga`, `PC_MACHINE=at` (`PC_MHZ`, `PC_EXT`),
-  `PC_CPU=8086`, `PC_RAM`, `PC_BIOS=<rom>`, `PC_TYPE="<frame>:<text>;..."`
+  `PC_VIDEO=cga|herc|ega|vga|v7` (`v7` the Video Seven), `PC_MACHINE=at` (`PC_MHZ`, `PC_EXT`),
+  `PC_CPU=8086` (`386`, `386sx` with `PC_MACHINE=at`), `PC_DRAM=<page
+  bits>:<hit>:<miss>` (the 386's memory, for calibrating), `PC_RAM`, `PC_BIOS=<rom>`, `PC_TYPE="<frame>:<text>;..."`
   (`;` separates entries; `$'\x1b'` types ESC), `PC_MOUSE="<frame>:dx,dy,b;..."`,
   `PC_SHOTS="<frame>,..."`, `PC_NEW_HD=<path>:<MB>`,
   `PC_NEW_FLOPPY=<path>:<KB>`, `PC_TRACE=<seg>:<off>[:n]`,
@@ -433,6 +550,8 @@ box under 386 Enhanced Mode (`FPU=1` with `pcrun386.py`).
   (a key held), `PC_FPU` (the coprocessor), `PC_PRINTER=<file>`,
   `PC_DUMP_RAM=<file>` (the PC's memory at the end: 1 MB, then the
   extended; the 286's GDT, IDT, LDT and TR registers in `<file>.cpu`),
+  `PC_DUMP_VGA=<file>` (the EGA's or VGA's registers, `vga_regs_t`, then its
+  memory: 256 KB, the Video Seven's 1 MB, the planes interleaved),
   `PC_DUMP_HD=<file>` (C:'s sectors, e.g. a folder's, then stop: check them
   with `fsck_msdos -n` on the partition). `PC_HD` takes a folder too. Runs
   ~200x real time.
@@ -454,7 +573,17 @@ box under 386 Enhanced Mode (`FPU=1` with `pcrun386.py`).
   ADPCM blocks; with `PC_WAV` and `PC_MIDI`: F8 E1 90 3C 7F; 1100 frames), `fpu` (with `PC_FPU`: 28 checks on
   the AT's 287, the XT's 8087 or the 386's 387, ending with the control word and the BAD
   count), `fpu387` (`PC_CPU=386 PC_FPU=1`: the 387's own, 39 checks, the BAD
-  count last: the first lines scroll off). They run on the boards too (upload, insert, `r`).
+  count last: the first lines scroll off), `bus386` (`PC_CPU=386` or
+  `386sx`: the first line says which bus it found; FFFFFFF0h and the top
+  of 4 GB the BIOS, 16 MB + 600h the bus or 600h again, A20 on the
+  physical address through a page), `v7` (`PC_VIDEO=v7 PC_CPU=386`, a key
+  between parts: 6F00h, 6F07h, SR6, SR8Eh, CR1Fh, the latches, VESA 4F00h
+  and 4F01h; 640 x 480 x 256 filled bank by bank, split read and write
+  banks; VESA 105h through twelve windows with INT 10h's diagonal; 800 x 600
+  x 16; VESA 104h (1024 x 768 x 16, its lines past 512 through window 1);
+  the values in 132 x 25 text, the BADs in mode 3: 19 checks, `PC_MHZ=33`
+  for the pictures complete at the keys). They run on the
+  boards too (upload, insert, `r`; not `v7`).
 - **Disk images of files**: `node pcfiles.js` through a small wrapper
   (walk a folder into `{path, data, date}`, `pack()`) makes the web page's
   images on the host; `fsck_msdos -n` checks them (the partition, from
@@ -804,6 +933,31 @@ box under 386 Enhanced Mode (`FPU=1` with `pcrun386.py`).
   Nokia's own display (the CRTC at 81 x 6, a black screen), and patching
   the "NOKIA" string in BVSCALLS changed nothing. Answer what the
   documented hardware answers, not a constant.
+- **A driver uses a chip's extensions whatever revision it reports**:
+  V7VGA.DRV took the Video Seven's revision 70h for its plain path (the
+  HT216's raster operations left out) and still filled through the
+  dithered foreground latches (SRFEh 08h, ECh-EFh loaded, the fill, FEh 0
+  again), copied through the split banks and drew the pointer in hardware.
+  Without the latches every fill wrote its CPU byte: white came out as 0Fh
+  (a red from the driver's own palette), with no pointer. A log of the
+  extension registers it wrote (each index once) showed what it used;
+  `PC_DUMP_VGA`'s memory showed the pixel values it drew.
+- **Windows 3.1 on 256 colours draws its default scheme in its four extra
+  static colours**: with no [colors] in WIN.INI the desktop came out medium
+  grey (160, 160, 164), Program Manager's workspace cream and the active
+  title sky blue, where the VGA's 16 colours give light grey, white and
+  navy. Not a palette fault: the driver chose those indices, and with
+  [colors] set to the VGA's (navy, white, light grey) they came out exact.
+- **Work done at every segment load must stop where the segment does**:
+  the 386's segment windows walked the page table from a segment's base for up to
+  1 MB at every reload, though a real-mode segment reaches 64 KB, and
+  conventional memory is one piece to 640 KB: DOS's keyboard loop (far
+  calls into the BIOS, 13.7 million far jumps in a profile's 86 seconds)
+  spent 61% of the host's time in `seg_window()`, 41% of a Pi core at its
+  prompt. Bounded by the segment's limits and kept by base as the 286's
+  are (uncached before): 12%. gprof on the host (`make BUILD=...
+  CFLAGS="... -pg"`: perf is closed to users on both machines) found it at
+  once.
 
 ## Open items (the phases in docs/architecture.md)
 

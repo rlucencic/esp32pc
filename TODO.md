@@ -2,13 +2,21 @@
 
 Proposed work in priority order. See [Building](README.md#building) and the [architecture notes](docs/architecture.md) for the current project.
 
-1. **An 80386: a 386DX at 20 MHz on the Tab5, at 33 MHz in sdlpc.** The user
-   asked for it (2026-12-03): the MaTouch builds stay as they are; the Tab5
-   and sdlpc get a 386 on the PC/AT's Processor row, the Tab5 a 386DX-20 (if
-   that's too slow, a 386DX-16 or a 386SX-16), sdlpc a 386DX-33
-   (`../sdlpc/TODO.md` 1). The S3 has neither the speed nor the memory. What
-   it opens: Windows 3.1's 386 Enhanced Mode, EMM386, DOS extenders (DOS/4GW,
-   CWSDPMI) and the games that want a 386.
+1. **An 80386, in sdlpc: a machine of its own (none on the boards).** The
+   user asked for it (2026-12-03): a 386DX-33 in sdlpc, a 386DX-20 on the
+   Tab5 (or a DX-16 or SX-16 if too slow), the MaTouch nothing; a machine
+   of their own, "386" beside the PC/XT and PC/AT (the user, 2026-12-04).
+   Measured on the Tab5 (2026-12-04), none kept up: the benchmark at 56%
+   (SX-16), 53% (DX-16), 43% (DX-20), 27% (DX-33), core 1 at 100% (the
+   286-12 100% at 72%); OS/2 on the DX-20 25%. The engine costs what the
+   286's does an instruction (~103 P4 clocks against ~110), but a DX-20
+   runs 3.5 times as many a second (8.1 million in the benchmark, the 386's
+   2-clock register instructions). The user's call: no 386 on the Tab5, so
+   `X86_HAS_386` is the host's and sdlemu's alone, both boards' firmware as
+   before (the Tab5's 170 KB smaller). sdlpc's 386 machine (`../sdlpc/TODO.md`
+   1): the 386SX-16, DX-20, DX-25 and DX-33. What it opens: Windows 3.1's
+   386 Enhanced Mode, EMM386, DOS extenders (DOS/4GW, CWSDPMI) and the games
+   that want a 386.
 
    The core (`../esp32emu/components/x86`, esp32pc's alone) is 16-bit all
    through: registers, IP, offsets, segment limits, the ModR/M decoder, the
@@ -79,7 +87,19 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      were. The SX addresses 24 bits (the page table as it is); the DX 32:
      above 16 MB to the bus, but the top 64 KB of 4 GB the ROM (its reset at
      FFFFFFF0h); the A20 gate on the physical address.
-   - **Speed and size**: a run loop of its own (`run_386()`, the 286's left
+     Done 2026-12-04 (CLAUDE.md, "The 386"): Intel's clocks for the register
+     and memory forms, MUL's early out, the strings, I/O and interrupts by
+     mode, +m on jumps; the bus (misaligned and the SX's transfers, page-mode
+     DRAM: no wait state in the page used last, ~100 ns in another), a
+     prefetch queue (code fetch against the bus time left), ISA video memory
+     (360 ns a 16-bit transfer). TOPBENCH 0.40c's database (real machines'
+     times) instead of Landmark, Norton SI or CheckIt: the DX-20 53 (real
+     clones 46-60), the DX-33 73 (71-90), the SX-16 38 (21-35), SX-20 47
+     (39-45), the sub-tests among theirs. The addresses: `bus386.S` on both.
+     The host needs 26% less time for the 20 MHz 386 (fewer instructions a
+     second, as on the real one).
+   - **Speed and size** (for the boards: moot now; sdlpc's speed on the Pi
+     to measure): a run loop of its own (`run_386()`, the 286's left
      as it is), its 16-bit paths as quick (DOS's code, in real and V86
      mode), in the P4's internal RAM if it fits beside `run_286()` (~43 KB;
      ~135 KB was free in October). The 386 compiled only where it's offered
@@ -88,6 +108,14 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      The debugger's 32-bit registers (`x86_dbg.c`), the disassembler's 32-bit
      forms (`x86_dis.c`; esp32emu-vscode assumes 2-byte stack rows and
      10-byte instructions).
+     Done for sdlpc 2026-12-04 (CLAUDE.md, "The 386"): the Pi 5 runs the
+     DX-33 at 100% in all that was tried, its emulation thread at 12-20% of
+     a core (DOS, the benchmark, TOPBENCH in DOS and in a DOS box, Windows
+     3.1 at 1024 x 768 x 256 idle and drawing), after the segment windows'
+     walk was bounded (DOS at its prompt 41% before). Accesses with paging
+     on go through the TLB (half again an instruction in a DOS box): no
+     need to do better there now. Left: the debugger's and disassembler's
+     32-bit forms.
 
    The machine (`components/ibmpc`): `X86_80386` and `X86_80386SX` after
    `X86_80286` (NVS `cpu`'s old values stay valid), and each `cpu ==
@@ -108,13 +136,20 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    check a windowed DOS box (Alt+Enter) and one printing in the background.
    `pc_windows_memory()` knows KRNL286's heap; KRNL386's is another layout:
    nothing rather than wrong numbers until it's looked at.
+   Done 2026-12-04 but for the windowed DOS box's text (it came right in a
+   test: not looked into): `pc_windows_memory()` answers only for DOSX and
+   KRNL286's blocks; the machine card's V86 and paging (`pc_machine_t`), the
+   processor's name (`pc_cpu_name()`, public now).
 
-   The choices: the Tab5's `s_at` in `main/settings.c` gains `{ X86_80386,
-   20000, "80386DX\n20 MHz" }` with the AT's memory rows ("with a 387" in the
-   status line); the MaTouch's lists stay; sdlpc's own `src/settings.c` gains
-   `{ X86_80386, 33000, "80386DX\n33 MHz" }`.
+   The choices: sdlpc's own `src/settings.c` and `src/main.c`, a 386 machine
+   (2026-12-04): the 386SX-16, DX-20, DX-25 and DX-33 (its default), the
+   Video Seven VGA (its default; the user's Super VGA, CLAUDE.md "The Video
+   Seven VGA") or the VGA, 640 KB + 4 MB, "with a 387" in the status line,
+   V86 mode and paging.
 
-   The speed decides the Tab5's. The 286 at 12 MHz takes 70% of core 1 in the
+   The speed decided the Tab5's (the estimate, before the measurement above:
+   it took a DX-20 for ~4-4.5 million a second; the 386's timing model gives
+   8). The 286 at 12 MHz takes 70% of core 1 in the
    benchmark (2.27 million instructions a second, ~110 P4 clocks each) and
    84% in FreeCOM's start-up: as it is, the core runs ~3.2 million a second
    at 100%. A 386 runs more of them a clock (fewer clocks each, no AT wait
@@ -147,37 +182,38 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    Large: the biggest change the core has had (x86.c is ~4,000 lines now);
    the machine's part is small, the choices a line each.
 
-2. **Profile the MaTouch during Wolfenstein 3D gameplay.** Repeat a fixed
+2. **The AT's 286 runs CPU code 25-40% fast.** Found with TOPBENCH while
+   timing the 386 (2026-12-04): its memory test agrees with IBM's AT at 6
+   MHz (1195 µs against 1245), the CPU tests not (opcodes 401 against
+   542-548, effective addresses 415 against 705-719, the 3D game's 384
+   against 526-533), the 12 MHz AT scores 36 against real ones' 21-27.
+   Likely the code fetch: with a wait state the 286's bus brings 2 bytes in
+   3 clocks, which long instructions outrun, and the 286's loop charges
+   none of it. The 386's prefetch queue (`x386.c`'s `queue_time()`,
+   against the bus time an instruction leaves) is the model to try, weighed
+   against the 286's speed on the boards (its loop is the hot one), and the
+   Tab5's 12 MHz benchmark rerun; the database's 286s to compare with.
+
+3. **Profile the MaTouch during Wolfenstein 3D gameplay.** Repeat a fixed
    shareware gameplay sequence with PC speaker, AdLib and Sound Blaster output
    in turn. Measure guest pace and PCM underruns, separate CPU from VGA and DMA
    costs, and compare screenshots and audio before keeping an optimization.
 
-3. **Validate the external AT BIOS path.** Use `PC_BIOS` in
+4. **Validate the external AT BIOS path.** Use `PC_BIOS` in
    `components/ibmpc/host` with a locally supplied compatible ROM. Check POST,
    keyboard controller and disk enumeration, and compare a floppy and hard-disk
    boot with the built-in BIOS path. Record BIOS model and checksum without
    adding the ROM to Git.
 
-4. **800 x 600 in 16 colours: a Super VGA mode, for Windows.** The user asked
-   for it (2026-12-02). IBM's VGA stops at 640 x 480 x 16, and Windows 3.0's
-   disks have no 800 x 600 driver: its list has VGA, 8514/a (1024 x 768, a
-   separate accelerator card) and Video Seven (640 x 480 x 256 through that
-   chip's own registers). The plan:
-   - Our BIOS: VESA's INT 10h AX=4F00h (controller info), 4F01h (mode info),
-     4F02h/4F03h (set and get the mode), with mode 102h (and the older 6Ah)
-     as 800 x 600 x 16. It's planar like mode 12h, 60,000 bytes a plane: our
-     256 KB holds it, and the CRTC, sequencer and graphics registers are
-     programmed from a parameter table like the others (`bios_vga.c`).
-   - The picture: check that `vga.c` and `video.c` draw an 800-wide,
-     600-line frame from those registers (the line buffers, the picture
-     copies' size, the presenter's scaling). The MaTouch's 1024 x 600 panel
-     shows it one to one, the Tab5 scales it.
-   - The driver: Windows 3.1's SUPERVGA.DRV (800 x 600 x 16 through VESA),
-     from the same TOSEC set (Windows v3.1, 6 disks), installed onto MS-DOS
-     6.22 as Windows 3.0 was (CLAUDE.md, Testing), Super VGA chosen in its
-     Setup, run in Standard Mode. Whether that driver also runs under 3.0 is
-     worth a try.
-   - Checked by: a test program setting 102h and drawing (`host/tests`), then
-     Program Manager at 800 x 600 on the host, the Tab5 and the MaTouch, with
-     the speed on the MaTouch (more pixels to fetch and draw).
-   Medium.
+5. **800 x 600 on the boards: the Video Seven there too?** The user asked
+   for 800 x 600 x 16 for Windows (2026-12-02). sdlpc's 386 has it since
+   2026-12-04 through the Video Seven VGA (CLAUDE.md, "The Video Seven
+   VGA": SUPERVGA.DRV at 800 x 600 x 16, V7VGA.DRV up to 1024 x 768 x 256),
+   compiled out of the boards with the 386 (`PC_V7`). On the boards' AT:
+   `PC_V7` there would cost 1 MB of PSRAM for the card and picture copies
+   of up to 768 KB a frame in the 256-colour modes; SUPERVGA.DRV wants only
+   mode 62h (planar, 60,000 bytes a plane: 256 KB would do). To find out:
+   whether SUPERVGA.DRV runs in Standard Mode on the 286 (V7VGA.DRV has 386
+   instructions), the boards' speed at 800 x 600 (the MaTouch's panel shows
+   it one to one, the Tab5 scales it). The user's call before doing it.
+   Small to medium.

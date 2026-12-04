@@ -733,13 +733,19 @@ static void int14(x86_t *c)
 /* ---- INT 15h: the XT's nothing, the AT's services ---- */
 
 /* AH=87h: words between two linear addresses (the descriptors at ES:SI +
- * 12h and 1Ah), with the A20 gate open meanwhile, as the AT's BIOS does
+ * 12h and 1Ah), with the A20 gate open meanwhile, as the AT's BIOS does;
+ * the 386DX's take the bases' top bytes too (17h, 1Fh), as 386 BIOSes do
  */
 static void block_move(x86_t *c)
 {
     uint32_t gdt = c->seg[X86_ES].base + X86_REG16(c, X86_SI);
     uint32_t src = x86_read16(c, gdt + 0x12) | (uint32_t)x86_read8(c, gdt + 0x14) << 16;
     uint32_t dst = x86_read16(c, gdt + 0x1A) | (uint32_t)x86_read8(c, gdt + 0x1C) << 16;
+    bool dx = c->model == X86_80386;
+    if (dx) {
+        src |= (uint32_t)x86_read8(c, gdt + 0x17) << 24;
+        dst |= (uint32_t)x86_read8(c, gdt + 0x1F) << 24;
+    }
     uint32_t n = (uint32_t)X86_REG16(c, X86_CX) * 2;
     if (X86_REG16(c, X86_CX) > 0x8000) {
         R_AH(c) = 0x01;
@@ -747,7 +753,7 @@ static void block_move(x86_t *c)
         return;
     }
     uint32_t mask = c->addr_mask;
-    c->addr_mask = 0xFFFFFF;
+    c->addr_mask = dx ? 0xFFFFFFFF : 0xFFFFFF;
     for (uint32_t i = 0; i < n; i++) {
         x86_write8(c, dst + i, x86_read8(c, src + i));
     }
@@ -906,6 +912,16 @@ void bios_trap(void *ctx, x86_t *c, uint8_t n)
     case 0x61: hd_rom_init(c); break;
     case 0x62: hd_boot(c); break;
     default: break;
+    }
+    /* Its writes to the BIOS's data area went straight to RAM: in V86 mode
+     * with paging, page 0's D bit set as a BIOS's own writes would set it.
+     * Windows 3.1 keeps each DOS box's copy of instanced data (the keyboard
+     * buffer's pointers, the clock's ticks) and saves it at a switch only
+     * from a page written: a key put there was lost when nothing else had
+     * written page 0 meanwhile
+     */
+    if ((c->cr0 & X86_CR0_PG) && (x86_get_eflags(c) & X86_VM)) {
+        x86_write8(c, 0x400, x86_read8(c, 0x400));
     }
 }
 

@@ -1,6 +1,7 @@
 /*
  * IBM PC, platform independent: the PC/XT (an 8088 or 8086) and the PC/AT
- * (an 80286), with a CGA, Hercules, EGA or VGA card, on the x86 core in
+ * (an 80286, off the boards a 386 too), with a CGA, Hercules, EGA or VGA
+ * card (off the boards the VGA a Video Seven's too), on the x86 core in
  * ../esp32emu. Built in BIOS (bios*.c), or a real BIOS ROM the machine
  * gives (the built-in one's disk and video parts then as option ROMs).
  *
@@ -72,6 +73,11 @@ typedef struct {
      * AT's IRQ 13, the XT's NMI)
      */
     bool fpu;
+    /* With video PC_VGA: a Video Seven VGA with 1 MB (its extended modes,
+     * banks and BIOS functions, VESA's on top; vga.c). Off the boards only,
+     * as the 386 is (PC_V7): there a plain VGA
+     */
+    bool svga;
 } pc_config_t;
 
 bool pc_init(const pc_config_t *cfg);
@@ -159,6 +165,7 @@ void pc_get_status(pc_status_t *status);
  */
 typedef struct {
     bool protected_mode;            /* the 286's MSW bit 0 */
+    bool v86, paging;               /* the 386's EFLAGS.VM, CR0.PG */
     bool a20;                       /* the A20 gate open (the AT) */
     uint8_t bios_mode;              /* the BIOS's video mode (0040:0049) */
     uint8_t page, cursor_row, cursor_col;   /* its active page and that page's cursor */
@@ -207,6 +214,9 @@ bool pc_windows_holder(const char *holder);
  * Windows isn't running or its heap can't be read just then. Any task
  */
 bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb);
+
+/* A processor's name ("8088" ... "80386SX") */
+const char *pc_cpu_name(x86_model_t cpu);
 /* Whether OS/2 1.x runs (its kernel's memory arena is there, whether the
  * CPU is in protected mode or in the DOS box's real mode). Any task
  */

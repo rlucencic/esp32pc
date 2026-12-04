@@ -259,7 +259,6 @@ void video_beam(int *line, int *dot, int *lines, int *dots);
 #define R_BH(c)     ((c)->r.b[13])
 
 /* "8088" ... "80386SX" */
-const char *pc_cpu_name(x86_model_t cpu);
 
 void bios_init(void);
 void bios_trap(void *ctx, x86_t *c, uint8_t n);

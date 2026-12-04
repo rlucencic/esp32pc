@@ -16,6 +16,13 @@ typedef struct {
 
 #define VIDEO_CHANGES   64
 
+/* The Video Seven VGA (pc_config_t.svga): where the 386 is, off the boards */
+#if !defined(ESP_PLATFORM)
+#define PC_V7           1
+#else
+#define PC_V7           0
+#endif
+
 /* The EGA's and VGA's registers (vga.c) */
 typedef struct {
     uint8_t misc;
@@ -25,7 +32,17 @@ typedef struct {
     uint8_t attr[21];
     uint8_t attr_index;             /* bit 5: the palette's address source (the picture on) */
     uint8_t pel_mask;
+    uint8_t v7;                     /* a Video Seven (1 MB; xf6 and xfc its), 0 the VGA */
+    uint8_t xf6, xfc;               /* its bank select (the CRTC's bank) and compatibility control */
     uint8_t dac[256][3];            /* the VGA's, 6 bits a component */
+#if PC_V7
+    /* The Video Seven's pointer as a frame ends (vga.c's save(); not kept
+     * live): on, where (x in dots, y in lines), its AND rows then XOR rows
+     */
+    uint8_t ptr_on;
+    uint16_t ptr_x, ptr_y;
+    uint8_t ptr[256];
+#endif
 } vga_regs_t;
 
 typedef struct {
@@ -75,6 +92,9 @@ typedef struct {
 } card_t;
 
 extern const card_t cga_card, herc_card, ega_card, vga_card;
+#if PC_V7
+extern const card_t v7_card;        /* the VGA's own functions, 1 MB */
+#endif
 
 /* The registers changed what the frame's timing is */
 void video_timing_changed(void);

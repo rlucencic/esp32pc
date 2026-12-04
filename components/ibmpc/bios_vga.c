@@ -29,6 +29,9 @@
 #define ROM_PARAMS  0x0400          /* the video parameter table: 29 entries of 64 bytes */
 #define ROM_SAVE    0x0200          /* the save pointer table */
 #define ROM_STATIC  0x0240          /* AH=1Bh's static functionality table */
+#define ROM_VESA_OEM    0x0C00      /* the Video Seven's VESA: its OEM string, */
+#define ROM_VESA_MODES  0x0C40      /* its modes (to FFFFh), */
+#define ROM_VESA_WIN    0x0C60      /* the window function (4F05h by INT 10h) */
 #define ROM_FONT8   0x1000
 #define ROM_FONT14  0x1800
 #define ROM_FONT16  0x2600
@@ -182,6 +185,145 @@ static const params_t s_ega_params[] = {
 
 #define COUNT(a)    ((int)(sizeof(a) / sizeof((a)[0])))
 
+#if PC_V7
+/* ---- The Video Seven's modes ----
+ *
+ * Its extended text (40h-45h) and graphics modes (60h-62h and 65h in 16
+ * colours, planar; 66h-6Ah in 256, its extended chain-4 addressing: linear
+ * memory through 64 KB pages), as its Technical Reference Manual lists them
+ * (63h and 64h, 1024 x 768 in 2 and 4 colours, left out; 6Ah its later
+ * chips'), the extension registers as its tables set them. The CRTC's
+ * values are worked out from each mode's timing (VESA's where it has one:
+ * the manual's tables as scanned weren't readable enough), 1024 x 768 x 256
+ * inside the VGA's 8-bit horizontal registers (260 character clocks: a
+ * short blank) at the card's 100 MHz. The clocks: vga.c's (the misc
+ * register's bits 2-3, SRA4h bit 4, SRF8h bit 0). The 256-colour modes'
+ * misc register has bit 5 clear: there it is the page (A000:0 the first).
+ */
+typedef struct {
+    params_t p;                     /* p.entry: the mode */
+    uint8_t a4, f8, fc, f6, ff;     /* the clock's extra bits, compatibility control, banks, interface */
+} v7_params_t;
+
+#define ATTR_TEXT8  { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, \
+                      0x0C, 0x00, 0x0F, 0x00 }
+#define ATTR256     { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, \
+                      0x41, 0x00, 0x0F, 0x00 }
+#define GC_256      { 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x05, 0x0F, 0xFF }
+#define SEQ_TEXT8   { 0x01, 0x03, 0x00, 0x02 }
+#define SEQ_PLANAR  { 0x01, 0x0F, 0x00, 0x06 }
+#define SEQ_256     { 0x01, 0x0F, 0x00, 0x0E }
+
+static const v7_params_t s_v7_params[] = {
+    /* 40h 80 x 43 text, 8 x 8, 350 lines, 25.175 MHz */
+    { { 0x40, 80, 42, 8, 0x1B00, SEQ_TEXT8, 0xA3,
+        { 0x5F, 0x4F, 0x50, 0x83, 0x55, 0x81, 0xBF, 0x1F, 0x00, 0x47, 0x06, 0x07, 0x00, 0x00, 0x00, 0x00,
+          0x83, 0x85, 0x5D, 0x28, 0x1F, 0x5E, 0xC0, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x00, 0x00, 0x00, 0x00, 0x00 },
+    /* 41h 132 x 25 text, 8 x 14, 350 lines, 40 MHz */
+    { { 0x41, 132, 24, 14, 0x1A00, SEQ_TEXT8, 0xAF,
+        { 0x9B, 0x83, 0x84, 0x9F, 0x8A, 0x16, 0xBF, 0x1F, 0x00, 0x4D, 0x0C, 0x0D, 0x00, 0x00, 0x00, 0x00,
+          0x83, 0x85, 0x5D, 0x42, 0x1F, 0x5E, 0xC0, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x10, 0x00, 0x00, 0x00, 0x00 },
+    /* 42h 132 x 43 text, 8 x 8, 350 lines, 40 MHz */
+    { { 0x42, 132, 42, 8, 0x2C00, SEQ_TEXT8, 0xAF,
+        { 0x9B, 0x83, 0x84, 0x9F, 0x8A, 0x16, 0xBF, 0x1F, 0x00, 0x47, 0x06, 0x07, 0x00, 0x00, 0x00, 0x00,
+          0x83, 0x85, 0x5D, 0x42, 0x1F, 0x5E, 0xC0, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x10, 0x00, 0x00, 0x00, 0x00 },
+    /* 43h 80 x 60 text, 8 x 8, 480 lines, 25.175 MHz */
+    { { 0x43, 80, 59, 8, 0x2600, SEQ_TEXT8, 0xE3,
+        { 0x5F, 0x4F, 0x50, 0x83, 0x54, 0x80, 0x0B, 0x3E, 0x00, 0x47, 0x06, 0x07, 0x00, 0x00, 0x00, 0x00,
+          0xEA, 0x8C, 0xDF, 0x28, 0x1F, 0xE0, 0x0C, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x00, 0x00, 0x00, 0x00, 0x00 },
+    /* 44h 100 x 60 text, 8 x 8, 480 lines, 40 MHz */
+    { { 0x44, 100, 59, 8, 0x2F00, SEQ_TEXT8, 0xEF,
+        { 0x7F, 0x63, 0x64, 0x83, 0x69, 0x19, 0x0B, 0x3E, 0x00, 0x47, 0x06, 0x07, 0x00, 0x00, 0x00, 0x00,
+          0xEA, 0x8C, 0xDF, 0x32, 0x1F, 0xE0, 0x0C, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x10, 0x00, 0x00, 0x00, 0x00 },
+    /* 45h 132 x 28 text, 8 x 14, 400 lines, 40 MHz */
+    { { 0x45, 132, 27, 14, 0x1D00, SEQ_TEXT8, 0x6F,
+        { 0x9B, 0x83, 0x84, 0x9F, 0x8A, 0x16, 0xBF, 0x1F, 0x00, 0x4D, 0x0C, 0x0D, 0x00, 0x00, 0x00, 0x00,
+          0x9C, 0x8E, 0x8F, 0x42, 0x1F, 0x90, 0xC0, 0xA3, 0xFF }, ATTR_TEXT8, GC_TEXT },
+      0x10, 0x00, 0x00, 0x00, 0x00 },
+    /* 60h 752 x 410, 16 colours, 28.322 MHz */
+    { { 0x60, 94, 50, 8, 0x9700, SEQ_PLANAR, 0x67,
+        { 0x6B, 0x5D, 0x5E, 0x8F, 0x62, 0x8E, 0xBF, 0x1F, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0xA4, 0x86, 0x99, 0x2F, 0x00, 0x9A, 0xC0, 0xE3, 0xFF }, ATTR16, GC_PLANAR },
+      0x00, 0x00, 0x08, 0x00, 0x00 },
+    /* 61h 720 x 540, 16 colours, 32.5 MHz */
+    { { 0x61, 90, 66, 8, 0xBE00, SEQ_PLANAR, 0xE7,
+        { 0x6B, 0x59, 0x5A, 0x8F, 0x5E, 0x8A, 0x42, 0xF0, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x26, 0x89, 0x1B, 0x2D, 0x00, 0x1C, 0x43, 0xE3, 0xFF }, ATTR16, GC_PLANAR },
+      0x10, 0x00, 0x08, 0x00, 0x00 },
+    /* 62h 800 x 600, 16 colours, 40 MHz */
+    { { 0x62, 100, 74, 8, 0xEB00, SEQ_PLANAR, 0xEF,
+        { 0x7F, 0x63, 0x64, 0x83, 0x69, 0x19, 0x72, 0xF0, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x59, 0x8D, 0x57, 0x32, 0x00, 0x58, 0x73, 0xE3, 0xFF }, ATTR16, GC_PLANAR },
+      0x10, 0x00, 0x08, 0x00, 0x00 },
+    /* 65h 1024 x 768, 16 colours, 65 MHz: 96 KB a plane, the CRTC across the banks */
+    { { 0x65, 128, 95, 8, 0x0000, SEQ_PLANAR, 0xEB,
+        { 0xA3, 0x7F, 0x80, 0x87, 0x83, 0x94, 0x24, 0xFD, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x03, 0x89, 0xFF, 0x40, 0x00, 0x00, 0x25, 0xE3, 0xFF }, ATTR16, GC_PLANAR },
+      0x10, 0x00, 0x08, 0xC0, 0x10 },
+    /* 66h 640 x 400, 256 colours, 50.35 MHz */
+    { { 0x66, 80, 24, 16, 0x0000, SEQ_256, 0x43,
+        { 0xC3, 0x9F, 0xA0, 0x87, 0xA8, 0x00, 0xBF, 0x1F, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x9C, 0x8E, 0x8F, 0x50, 0x00, 0x90, 0xC0, 0xE3, 0xFF }, ATTR256, GC_256 },
+      0x10, 0x00, 0x6C, 0xC0, 0x10 },
+    /* 67h 640 x 480, 256 colours, 50.35 MHz */
+    { { 0x67, 80, 29, 16, 0x0000, SEQ_256, 0xC3,
+        { 0xC3, 0x9F, 0xA0, 0x87, 0xA4, 0x1C, 0x0B, 0x3E, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0xEA, 0x8C, 0xDF, 0x50, 0x00, 0xE0, 0x0C, 0xE3, 0xFF }, ATTR256, GC_256 },
+      0x10, 0x00, 0x6C, 0xC0, 0x10 },
+    /* 68h 720 x 540, 256 colours, 65 MHz */
+    { { 0x68, 90, 66, 8, 0x0000, SEQ_256, 0xCB,
+        { 0xDB, 0xB3, 0xB4, 0x9F, 0xBC, 0x14, 0x42, 0xF0, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x26, 0x89, 0x1B, 0x5A, 0x00, 0x1C, 0x43, 0xE3, 0xFF }, ATTR256, GC_256 },
+      0x10, 0x00, 0x6C, 0xC0, 0x10 },
+    /* 69h 800 x 600, 256 colours, 80 MHz */
+    { { 0x69, 100, 74, 8, 0x0000, SEQ_256, 0xCB,
+        { 0xF7, 0xC7, 0xC8, 0x9B, 0xD2, 0x92, 0x72, 0xF0, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x59, 0x8D, 0x57, 0x64, 0x00, 0x58, 0x73, 0xE3, 0xFF }, ATTR256, GC_256 },
+      0x00, 0x01, 0x6C, 0xC0, 0x10 },
+    /* 6Ah 1024 x 768, 256 colours, 100 MHz */
+    { { 0x6A, 128, 95, 8, 0x0000, SEQ_256, 0xC3,
+        { 0xFF, 0xFF, 0xFF, 0x83, 0xFF, 0x02, 0x24, 0xFD, 0x00, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x03, 0x89, 0xFF, 0x80, 0x00, 0x00, 0x25, 0xE3, 0xFF }, ATTR256, GC_256 },
+      0x10, 0x01, 0x6C, 0xC0, 0x10 },
+};
+
+static const v7_params_t *v7_params(int m)
+{
+    if (!pc.cfg.svga) {
+        return NULL;
+    }
+    for (int i = 0; i < COUNT(s_v7_params); i++) {
+        if (s_v7_params[i].p.entry == m) {
+            return &s_v7_params[i];
+        }
+    }
+    return NULL;
+}
+
+/* The 256-colour modes' bytes a line (linear: the CRTC's offset in its byte
+ * mode, 4 bytes a unit; 1024 after Windows' driver sets 80h), and the 1 MB
+ */
+static uint32_t v7_pitch(void)
+{
+    return (uint32_t)vga_regs()->crtc[0x13] * 8u;
+}
+#define V7_VRAM_BYTES   0x100000u
+
+/* VESA's modes (VBE 1.2) on the Video Seven's */
+static const struct {
+    uint16_t vesa;
+    uint8_t mode;
+} s_vesa[] = {
+    { 0x100, 0x66 }, { 0x101, 0x67 }, { 0x102, 0x62 }, { 0x103, 0x69 }, { 0x104, 0x65 }, { 0x105, 0x6A },
+    { 0x108, 0x43 }, { 0x109, 0x41 }, { 0x10A, 0x42 },
+};
+#endif
+
 /* An entry as the ROM's table has it (the 64-byte format) */
 static void put_params(uint8_t *t, const params_t *p)
 {
@@ -242,6 +384,24 @@ void bios_vga_rom(void)
     memcpy(r + 0x1E, "IBM", 3);
     static const char name[] = "esp32pc EGA/VGA BIOS (built in)";
     memcpy(r + 0x30, name, sizeof(name));
+#if PC_V7
+    if (pc.cfg.svga) {
+        static const char v7_name[] = "esp32pc Video Seven VGA BIOS (built in)";
+        memcpy(r + 0x30, v7_name, sizeof(v7_name));
+        static const char oem[] = "Video Seven VGA, 1 MB (esp32pc built in)";
+        memcpy(r + ROM_VESA_OEM, oem, sizeof(oem));
+        int n = COUNT(s_vesa);
+        for (int i = 0; i < n; i++) {
+            r[ROM_VESA_MODES + i * 2] = (uint8_t)s_vesa[i].vesa;
+            r[ROM_VESA_MODES + i * 2 + 1] = (uint8_t)(s_vesa[i].vesa >> 8);
+        }
+        r[ROM_VESA_MODES + n * 2] = 0xFF;
+        r[ROM_VESA_MODES + n * 2 + 1] = 0xFF;
+        /* the window function: push ax; mov ax, 4F05h; int 10h; pop ax; retf */
+        static const uint8_t win[] = { 0x50, 0xB8, 0x05, 0x4F, 0xCD, 0x10, 0x58, 0xCB };
+        memcpy(r + ROM_VESA_WIN, win, sizeof(win));
+    }
+#endif
     put_table(r + ROM_PARAMS);
     /* the save pointer table: the parameter table, the rest none */
     r[ROM_SAVE] = (uint8_t)ROM_PARAMS;
@@ -490,7 +650,8 @@ static void attr(int reg, uint8_t v)
 
 /* ---- Modes ---- */
 
-enum { K_TEXT, K_CGA4, K_CGA2, K_PLANAR, K_PLANAR1, K_256 };
+/* (K_V7_256: the Video Seven's 256-colour modes, linear memory) */
+enum { K_TEXT, K_CGA4, K_CGA2, K_PLANAR, K_PLANAR1, K_256, K_V7_256 };
 
 static int mode(void)
 {
@@ -505,8 +666,18 @@ static int kind(void)
     case 0x0D: case 0x0E: case 0x10: case 0x12: return K_PLANAR;
     case 0x0F: case 0x11: return K_PLANAR1;
     case 0x13: return K_256;
+#if PC_V7
+    case 0x60: case 0x61: case 0x62: case 0x65: return K_PLANAR;
+    case 0x66: case 0x67: case 0x68: case 0x69: case 0x6A: return K_V7_256;
+#endif
     default: return K_TEXT;
     }
+}
+
+/* The planes' offsets (the Video Seven's 1 MB: four banks of 64 KB a plane) */
+static uint32_t planes_mask(void)
+{
+    return PC_V7 && pc.cfg.svga ? 0x3FFFF : 0xFFFF;
 }
 
 static int columns(void)
@@ -726,22 +897,88 @@ static void graphics_font(int height)
     put_vector(0x1F, 0xC000, ROM_FONT8 + 128 * 8);
 }
 
+#if PC_V7
+/* The Video Seven's extension registers for a mode (NULL: the VGA's own,
+ * all 0), reached meanwhile; whether they were before (SR6)
+ */
+static bool v7_extensions(const v7_params_t *x)
+{
+    port_out(0x3C4, 0x06);
+    bool was = port_in(0x3C5) == 1;
+    seq(0x06, 0xEA);
+    seq(0xA4, x ? x->a4 : 0);
+    seq(0xF8, x ? x->f8 : 0);
+    seq(0xF9, 0);
+    seq(0xFC, x ? x->fc : 0);
+    seq(0xF6, x ? x->f6 : 0);
+    seq(0xFF, x ? x->ff : 0);
+    return was;
+}
+
+/* Its graphics modes' 1 MB cleared: in V86 mode through the CPU, bank by
+ * bank (the 256-colour modes' four 64 KB pages each), as the log writes
+ */
+static void v7_clear(const v7_params_t *x)
+{
+    if (!s_log.on) {
+        memset(vga_planes(), 0, V7_VRAM_BYTES);
+        return;
+    }
+    bool c256 = x->p.entry >= 0x66;
+    for (int b = 0; b < 4; b++) {
+        seq(0xF6, (uint8_t)(x->f6 | b << 2 | b));
+        for (int page = 0; page < (c256 ? 4 : 1); page++) {
+            if (c256) {
+                seq(0xF9, (uint8_t)(page & 1));
+                port_out(0x3C2, (uint8_t)(x->p.misc | ((page & 2) ? 0x20 : 0)));
+            }
+            log_entry(LOG_FILL, 0, 0x8000, 0xA000, 0);
+        }
+    }
+    seq(0xF6, x->f6);
+    seq(0xF9, 0);
+    port_out(0x3C2, x->p.misc);
+}
+#endif
+
 void bios_vga_mode(int m)
 {
     bool keep = m & 0x80;
     m &= 0x7F;
-    int e = entry_of(m);
-    if (e < 0) {
-        m = 3;
-        e = entry_of(3);
+    const uint8_t *t;
+    int e;
+    bool text;
+#if PC_V7
+    uint8_t own[64];
+    const v7_params_t *x = v7_params(m);
+    if (x) {
+        put_params(own, &x->p);
+        t = own;
+        e = 0x12;                   /* (load_dac(): the EGA's 64 colours) */
+        text = m < 0x60;
+    } else
+#endif
+    {
+        e = entry_of(m);
+        if (e < 0) {
+            m = 3;
+            e = entry_of(3);
+        }
+        t = params(e);
+        text = m <= 3 || m == 7;
     }
-    const uint8_t *t = params(e);
     seq(1, (uint8_t)(t[5] | 0x20));             /* the picture off meanwhile */
     port_out(0x3C2, t[9]);
     seq(0, 0x01);
     for (int i = 0; i < 4; i++) {
         seq(1 + i, t[5 + i]);
     }
+#if PC_V7
+    bool ext_was = true;
+    if (pc.cfg.svga) {
+        ext_was = v7_extensions(x);
+    }
+#endif
     seq(0, 0x03);
     crtc(0x11, 0x00);                           /* unprotected */
     for (int i = 0; i < 25; i++) {
@@ -756,12 +993,20 @@ void bios_vga_mode(int m)
     for (int i = 0; i < 9; i++) {
         gc(i, t[55 + i]);
     }
+#if PC_V7
+    load_dac(x && m >= 0x66 ? 0x13 : m, e);    /* (256 colours: mode 13h's) */
+#else
     load_dac(m, e);
+#endif
     port_out(0x3C6, 0xFF);
 
     uint8_t *v = vga_planes();
-    bool text = m <= 3 || m == 7;
     if (!keep && v) {
+#if PC_V7
+        if (x && !text) {
+            v7_clear(x);
+        } else
+#endif
         if (s_log.on) {             /* through the CPU, the mode's window */
             static const uint16_t window[4] = { 0xA000, 0xA000, 0xB000, 0xB800 };
             int map = (t[55 + 6] >> 2) & 3;
@@ -812,6 +1057,11 @@ void bios_vga_mode(int m)
     }
     crtc(14, 0);
     crtc(15, 0);
+#if PC_V7
+    if (!ext_was) {
+        seq(0x06, 0xAE);            /* the extensions shut again */
+    }
+#endif
 }
 
 /* ---- Text ---- */
@@ -877,6 +1127,19 @@ static uint32_t cga_line(int y)
     return ((uint32_t)(y & 1) << 13) + (uint32_t)(y >> 1) * 80;
 }
 
+/* The picture's pixels in the graphics modes (the BIOS's: from the mode's
+ * columns and rows)
+ */
+static int mode_width(void)
+{
+    return columns() * 8;
+}
+
+static int mode_height(void)
+{
+    return rows() * char_height();
+}
+
 static void pixel_write(int page, int x, int y, uint8_t color)
 {
     uint8_t *v = vga_planes();
@@ -890,6 +1153,20 @@ static void pixel_write(int page, int x, int y, uint8_t color)
         v[a] = xor ? (uint8_t)(v[a] ^ color) : color;
         break;
     }
+#if PC_V7
+    case K_V7_256: {
+        /* linear: the Video Seven's extended chain-4 (vga.c's interleave
+           makes it the bytes in a row) */
+        if (x < 0 || x >= mode_width() || y < 0 || y >= mode_height()) {
+            return;
+        }
+        uint32_t a = (uint32_t)y * v7_pitch() + (uint32_t)x;
+        if (a < V7_VRAM_BYTES) {
+            v[a] = xor ? (uint8_t)(v[a] ^ color) : color;
+        }
+        break;
+    }
+#endif
     case K_CGA4: {
         if (x < 0 || x >= 320 || y < 0 || y >= 200) {
             return;
@@ -910,11 +1187,11 @@ static void pixel_write(int page, int x, int y, uint8_t color)
         break;
     }
     default: {
-        int width = columns() * 8, height = rows() * char_height();
+        int width = mode_width(), height = mode_height();
         if (x < 0 || x >= width || y < 0 || y >= height) {
             return;
         }
-        uint32_t o = (page_base(page) + (uint32_t)y * (uint32_t)bytes_per_line() + (uint32_t)(x >> 3)) & 0xFFFF;
+        uint32_t o = (page_base(page) + (uint32_t)y * (uint32_t)bytes_per_line() + (uint32_t)(x >> 3)) & planes_mask();
         uint8_t bit = (uint8_t)(0x80 >> (x & 7));
         int planes = kind() == K_PLANAR1 ? 1 : 4;
         for (int p = 0; p < planes; p++) {
@@ -937,6 +1214,12 @@ static uint8_t pixel_read(int page, int x, int y)
     switch (kind()) {
     case K_256:
         return x >= 0 && x < 320 && y >= 0 && y < 200 ? v[(uint32_t)y * 320 + (uint32_t)x] : 0;
+#if PC_V7
+    case K_V7_256: {
+        uint32_t a = (uint32_t)y * v7_pitch() + (uint32_t)x;
+        return x >= 0 && x < mode_width() && y >= 0 && y < mode_height() && a < V7_VRAM_BYTES ? v[a] : 0;
+    }
+#endif
     case K_CGA4:
         return x >= 0 && x < 320 && y >= 0 && y < 200
                    ? (uint8_t)((cga_get(cga_line(y) + (uint32_t)(x >> 2)) >> ((3 - (x & 3)) * 2)) & 3) : 0;
@@ -944,7 +1227,7 @@ static uint8_t pixel_read(int page, int x, int y)
         return x >= 0 && x < 640 && y >= 0 && y < 200
                    ? (uint8_t)((cga_get(cga_line(y) + (uint32_t)(x >> 3)) >> (7 - (x & 7))) & 1) : 0;
     default: {
-        uint32_t o = (page_base(page) + (uint32_t)y * (uint32_t)bytes_per_line() + (uint32_t)(x >> 3)) & 0xFFFF;
+        uint32_t o = (page_base(page) + (uint32_t)y * (uint32_t)bytes_per_line() + (uint32_t)(x >> 3)) & planes_mask();
         uint8_t c = 0;
         int planes = kind() == K_PLANAR1 ? 1 : 4;
         for (int p = 0; p < planes; p++) {
@@ -976,7 +1259,7 @@ static void gfx_char(int page, int row, int col, uint8_t ch, uint8_t color)
         int planes = kind() == K_PLANAR1 ? 1 : 4;
         for (int i = 0; i < h; i++) {
             uint32_t o = (page_base(page) + (uint32_t)(row * h + i) * (uint32_t)bytes_per_line() + (uint32_t)col)
-                         & 0xFFFF;
+                         & planes_mask();
             for (int p = 0; p < planes; p++) {
                 uint8_t bits = ((color >> p) & 1) ? g[i] : 0;
                 v[o * 4 + p] = xor ? (uint8_t)(v[o * 4 + p] ^ bits) : bits;
@@ -1058,13 +1341,31 @@ static void scroll(bool up, int lines, uint8_t attr_v, int r0, int c0, int r1, i
             }
             continue;
         }
+#if PC_V7
+        if (kind() == K_V7_256) {
+            uint32_t pitch = v7_pitch(), n = (uint32_t)(c1 - c0 + 1) * 8;
+            for (int k = 0; k < h; k++) {
+                uint32_t d = (uint32_t)(r * h + k) * pitch + (uint32_t)c0 * 8;
+                uint32_t s = (uint32_t)(src * h + k) * pitch + (uint32_t)c0 * 8;
+                if (d + n > V7_VRAM_BYTES || (from && s + n > V7_VRAM_BYTES)) {
+                    break;
+                }
+                if (from) {
+                    memmove(v + d, v + s, n);
+                } else {
+                    memset(v + d, attr_v, n);
+                }
+            }
+            continue;
+        }
+#endif
         if (kind() == K_PLANAR || kind() == K_PLANAR1) {
             uint32_t bpl = (uint32_t)bytes_per_line();
             for (int k = 0; k < h; k++) {
-                uint32_t d = (page_base(page) + (uint32_t)(r * h + k) * bpl + (uint32_t)c0) & 0xFFFF;
+                uint32_t d = (page_base(page) + (uint32_t)(r * h + k) * bpl + (uint32_t)c0) & planes_mask();
                 uint32_t n = (uint32_t)(c1 - c0 + 1);
                 if (from) {
-                    uint32_t s = (page_base(page) + (uint32_t)(src * h + k) * bpl + (uint32_t)c0) & 0xFFFF;
+                    uint32_t s = (page_base(page) + (uint32_t)(src * h + k) * bpl + (uint32_t)c0) & planes_mask();
                     memmove(v + d * 4, v + s * 4, n * 4);
                 } else {
                     for (uint32_t j = 0; j < n; j++) {
@@ -1416,7 +1717,8 @@ static void state(x86_t *c)
     t[34] = (uint8_t)rows();
     t[35] = (uint8_t)char_height();
     t[37] = 0x08;                   /* VGA, analog colour */
-    int colours = kind() == K_256 ? 256 : kind() == K_CGA4 ? 4 : kind() == K_CGA2 || kind() == K_PLANAR1 ? 2 : 16;
+    int colours = kind() == K_256 || kind() == K_V7_256 ? 256 : kind() == K_CGA4 ? 4
+                  : kind() == K_CGA2 || kind() == K_PLANAR1 ? 2 : 16;
     t[39] = (uint8_t)colours;
     t[40] = (uint8_t)(colours >> 8);
     t[41] = text_mode() ? 8 : 1;
@@ -1426,6 +1728,29 @@ static void state(x86_t *c)
         x86_write8(c, d + (uint32_t)i, t[i]);
     }
     R_AL(c) = 0x1B;
+}
+
+/* The registers back from a saved copy */
+static void restore_regs(const vga_regs_t *r)
+{
+    port_out(0x3C2, r->misc);
+    for (int i = 1; i < 5; i++) {
+        seq(i, r->seq[i]);
+    }
+    crtc(0x11, 0);
+    for (int i = 0; i < 25; i++) {
+        crtc(i, r->crtc[i]);
+    }
+    for (int i = 0; i < 21; i++) {
+        attr(i, r->attr[i]);
+    }
+    for (int i = 0; i < 9; i++) {
+        gc(i, r->gc[i]);
+    }
+    for (int i = 0; i < 256; i++) {
+        set_dac(i, r->dac[i][0], r->dac[i][1], r->dac[i][2]);
+    }
+    port_out(0x3C6, r->pel_mask);
 }
 
 static void save_restore(x86_t *c)
@@ -1446,30 +1771,299 @@ static void save_restore(x86_t *c)
         for (uint32_t i = 0; i < sizeof(r); i++) {
             ((uint8_t *)&r)[i] = x86_read8(c, b + i);
         }
-        port_out(0x3C2, r.misc);
-        for (int i = 1; i < 5; i++) {
-            seq(i, r.seq[i]);
-        }
-        crtc(0x11, 0);
-        for (int i = 0; i < 25; i++) {
-            crtc(i, r.crtc[i]);
-        }
-        for (int i = 0; i < 21; i++) {
-            attr(i, r.attr[i]);
-        }
-        for (int i = 0; i < 9; i++) {
-            gc(i, r.gc[i]);
-        }
-        for (int i = 0; i < 256; i++) {
-            set_dac(i, r.dac[i][0], r.dac[i][1], r.dac[i][2]);
-        }
-        port_out(0x3C6, r.pel_mask);
+        restore_regs(&r);
         break;
     default:
         return;
     }
     R_AL(c) = 0x1C;
 }
+
+#if PC_V7
+/* ---- AH=6Fh: the Video Seven's functions ---- */
+
+static void v7_functions(x86_t *c)
+{
+    switch (R_AL(c)) {
+    case 0x00:                      /* inquire: 'V7' */
+        X86_REG16(c, X86_BX) = 0x5637;
+        break;
+    case 0x01: {                    /* information: the input status, low resolution; colour */
+        uint8_t st = port_in((uint16_t)(crtc_port() + 6));
+        R_AL(c) = 0;
+        R_AH(c) = (uint8_t)((st & 0x0F) | (mode_height() <= 200 ? 0x10 : 0));
+        break;
+    }
+    case 0x04:                      /* the mode, its columns and rows or pixels */
+        R_AL(c) = (uint8_t)mode();
+        X86_REG16(c, X86_BX) = (uint16_t)(text_mode() ? columns() : mode_width());
+        X86_REG16(c, X86_CX) = (uint16_t)(text_mode() ? rows() : mode_height());
+        break;
+    case 0x05:
+        bios_vga_mode(R_BL(c));
+        break;
+    case 0x06:                      /* autoswitching: none to select */
+        break;
+    case 0x07:                      /* its memory: 4 x 256 KB of DRAM; the chip's revision */
+        R_AL(c) = 0x6F;
+        R_AH(c) = 0x04;
+        R_BH(c) = 0x70;
+        R_BL(c) = 0x70;
+        X86_REG16(c, X86_CX) = 0;
+        break;
+    default:
+        R_AH(c) = 0x02;
+        break;
+    }
+}
+
+/* ---- AH=4Fh: VESA's BIOS extension (VBE 1.2) on the Video Seven ----
+ *
+ * Modes 100h-105h and 108h-10Ah its own (s_vesa); one window (A) of 64 KB
+ * at A000h (B800h in text), 64 KB a step: the 256-colour modes' pages (SRF9
+ * bit 0, the misc register's bit 5, the banks of SRF6), the planar modes'
+ * banks; the window function in the ROM calls 4F05h. 4F04h keeps the
+ * registers (the extension registers too), 4F06h the line's length, 4F07h
+ * the display's start.
+ */
+static int vesa_mode_of(uint16_t vesa)
+{
+    for (int i = 0; i < COUNT(s_vesa); i++) {
+        if (s_vesa[i].vesa == vesa) {
+            return s_vesa[i].mode;
+        }
+    }
+    return -1;
+}
+
+static void put16(uint8_t *b, int at, uint16_t w)
+{
+    b[at] = (uint8_t)w;
+    b[at + 1] = (uint8_t)(w >> 8);
+}
+
+static void put_block(x86_t *c, const uint8_t *b, int n)
+{
+    uint32_t d = c->seg[X86_ES].base + X86_REG16(c, X86_DI);
+    for (int i = 0; i < n; i++) {
+        x86_write8(c, d + (uint32_t)i, b[i]);
+    }
+}
+
+static uint8_t ext_in(uint8_t i)
+{
+    port_out(0x3C4, i);
+    return port_in(0x3C5);
+}
+
+static void vesa_window(int pos)
+{
+    seq(0x06, 0xEA);
+    const vga_regs_t *r = vga_regs();
+    int b = pos;
+    if (kind() == K_V7_256) {
+        seq(0xF9, (uint8_t)(pos & 1));
+        port_out(0x3C2, (uint8_t)((r->misc & ~0x20) | ((pos & 2) ? 0x20 : 0)));
+        b = pos >> 2;
+    }
+    b &= 3;
+    seq(0xF6, (uint8_t)((r->xf6 & 0xF0) | b << 2 | b));
+}
+
+static int vesa_window_get(void)
+{
+    seq(0x06, 0xEA);
+    const vga_regs_t *r = vga_regs();
+    int b = r->xf6 & 3;
+    if (kind() == K_V7_256) {
+        return b << 2 | ((r->misc & 0x20) ? 2 : 0) | (ext_in(0xF9) & 1);
+    }
+    return b;
+}
+
+static bool vesa_mode_info(x86_t *c, uint16_t vesa)
+{
+    int m = vesa_mode_of(vesa & 0x1FF);
+    const v7_params_t *x = m >= 0 ? v7_params(m) : NULL;
+    if (x == NULL) {
+        return false;
+    }
+    const params_t *p = &x->p;
+    bool text = m < 0x60, c256 = m >= 0x66;
+    int w = p->cols * 8, h = (p->rows1 + 1) * p->height;
+    int pitch = text ? p->cols * 2 : c256 ? p->crtc[0x13] * 8 : p->cols;
+    uint32_t image = text ? (uint32_t)pitch * (p->rows1 + 1u) : (uint32_t)pitch * (uint32_t)h;
+    uint32_t room = text ? 0x8000u : c256 ? V7_VRAM_BYTES : 0x40000u;
+    uint8_t b[256];
+    memset(b, 0, sizeof(b));
+    put16(b, 0, text ? 0x000F : 0x001F);        /* supported, its information, BIOS output, colour; graphics */
+    b[2] = 0x07;                                /* window A: there, read, written; no B */
+    put16(b, 4, 64);                            /* its steps and size, KB */
+    put16(b, 6, 64);
+    put16(b, 8, text ? 0xB800 : 0xA000);
+    put16(b, 12, ROM_VESA_WIN);
+    put16(b, 14, 0xC000);
+    put16(b, 16, (uint16_t)pitch);
+    put16(b, 18, (uint16_t)(text ? p->cols : w));
+    put16(b, 20, (uint16_t)(text ? p->rows1 + 1 : h));
+    b[22] = 8;
+    b[23] = p->height;
+    b[24] = c256 ? 1 : 4;                       /* planes */
+    b[25] = c256 ? 8 : 4;                       /* bits a pixel */
+    b[26] = 1;                                  /* banks */
+    b[27] = text ? 0 : c256 ? 4 : 3;            /* text, packed pixels, planar */
+    b[29] = (uint8_t)(image ? room / image - 1 : 0);    /* more pages */
+    b[30] = 1;
+    put_block(c, b, 256);
+    return true;
+}
+
+/* The registers (the VGA's, then SRA4h, F6h, F8h, F9h, FCh, FFh) */
+#define VESA_STATE  ((int)sizeof(vga_regs_t) + 6)
+static const uint8_t s_vesa_ext[6] = { 0xA4, 0xF6, 0xF8, 0xF9, 0xFC, 0xFF };
+
+static void vesa_state(x86_t *c)
+{
+    uint32_t b = c->seg[X86_ES].base + X86_REG16(c, X86_BX);
+    vga_regs_t r;
+    switch (R_DL(c)) {
+    case 0x00:
+        X86_REG16(c, X86_BX) = (uint16_t)((VESA_STATE + 63) / 64);
+        break;
+    case 0x01:
+        r = *vga_regs();
+        for (uint32_t i = 0; i < sizeof(r); i++) {
+            x86_write8(c, b + i, ((const uint8_t *)&r)[i]);
+        }
+        seq(0x06, 0xEA);
+        for (int i = 0; i < 6; i++) {
+            x86_write8(c, b + sizeof(r) + (uint32_t)i, ext_in(s_vesa_ext[i]));
+        }
+        break;
+    case 0x02:
+        for (uint32_t i = 0; i < sizeof(r); i++) {
+            ((uint8_t *)&r)[i] = x86_read8(c, b + i);
+        }
+        seq(0x06, 0xEA);
+        for (int i = 0; i < 6; i++) {
+            seq(s_vesa_ext[i], x86_read8(c, b + sizeof(r) + (uint32_t)i));
+        }
+        restore_regs(&r);
+        break;
+    default:
+        X86_REG16(c, X86_AX) = 0x014F;
+        return;
+    }
+    X86_REG16(c, X86_AX) = 0x004F;
+}
+
+static void vesa(x86_t *c)
+{
+    uint16_t ok = 0x004F, failed = 0x014F;
+    switch (R_AL(c)) {
+    case 0x00: {                    /* the card */
+        uint8_t b[256];
+        memset(b, 0, sizeof(b));
+        memcpy(b, "VESA", 4);
+        put16(b, 4, 0x0102);
+        put16(b, 6, ROM_VESA_OEM);
+        put16(b, 8, 0xC000);
+        put16(b, 14, ROM_VESA_MODES);
+        put16(b, 16, 0xC000);
+        put16(b, 18, (uint16_t)(V7_VRAM_BYTES >> 16));
+        put_block(c, b, 256);
+        X86_REG16(c, X86_AX) = ok;
+        break;
+    }
+    case 0x01:
+        X86_REG16(c, X86_AX) = vesa_mode_info(c, X86_REG16(c, X86_CX)) ? ok : failed;
+        break;
+    case 0x02: {
+        uint16_t bx = X86_REG16(c, X86_BX), want = bx & 0x3FFF;
+        int m = want < 0x100 ? want : vesa_mode_of(want);
+        if (m < 0 || (bx & 0x4000) || (want >= 0x100 && !v7_params(m))) {
+            X86_REG16(c, X86_AX) = failed;
+            break;
+        }
+        bios_vga_mode(m | ((bx & 0x8000) ? 0x80 : 0));
+        X86_REG16(c, X86_AX) = ok;
+        break;
+    }
+    case 0x03: {
+        uint16_t m = (uint16_t)mode();
+        for (int i = 0; i < COUNT(s_vesa); i++) {
+            if (s_vesa[i].mode == m) {
+                m = s_vesa[i].vesa;
+            }
+        }
+        X86_REG16(c, X86_BX) = m;
+        X86_REG16(c, X86_AX) = ok;
+        break;
+    }
+    case 0x04:
+        vesa_state(c);
+        break;
+    case 0x05:
+        if (R_BL(c) != 0 || R_BH(c) > 1) {
+            X86_REG16(c, X86_AX) = failed;
+        } else if (R_BH(c) == 0) {
+            vesa_window(X86_REG16(c, X86_DX));
+            X86_REG16(c, X86_AX) = ok;
+        } else {
+            X86_REG16(c, X86_DX) = (uint16_t)vesa_window_get();
+            X86_REG16(c, X86_AX) = ok;
+        }
+        break;
+    case 0x06: {                    /* the line's length: CX pixels (BL 0), or as it is (1) */
+        bool c256 = kind() == K_V7_256;
+        if (text_mode() || R_BL(c) > 1) {
+            X86_REG16(c, X86_AX) = failed;
+            break;
+        }
+        if (R_BL(c) == 0) {
+            int units = c256 ? X86_REG16(c, X86_CX) / 8 : X86_REG16(c, X86_CX) / 16;
+            crtc(0x13, (uint8_t)(units > 255 ? 255 : units));
+        }
+        uint32_t pitch = c256 ? v7_pitch() : (uint32_t)vga_regs()->crtc[0x13] * 2u;
+        uint32_t lines = pitch ? (c256 ? V7_VRAM_BYTES : 0x40000u) / pitch : 0;    /* (a plane's 256 KB) */
+        X86_REG16(c, X86_BX) = (uint16_t)pitch;
+        X86_REG16(c, X86_CX) = (uint16_t)(c256 ? pitch : pitch * 8);
+        X86_REG16(c, X86_DX) = (uint16_t)(lines > 0xFFFF ? 0xFFFF : lines);
+        X86_REG16(c, X86_AX) = ok;
+        break;
+    }
+    case 0x07: {                    /* the display's start: pixel CX of line DX (BL 0), or as it is (1) */
+        bool c256 = kind() == K_V7_256;
+        const vga_regs_t *r = vga_regs();
+        if (text_mode() || R_BH(c) != 0 || R_BL(c) > 1) {
+            X86_REG16(c, X86_AX) = failed;
+            break;
+        }
+        uint32_t pitch = c256 ? v7_pitch() : (uint32_t)r->crtc[0x13] * 2u;
+        if (R_BL(c) == 0) {
+            uint32_t x = X86_REG16(c, X86_CX), y = X86_REG16(c, X86_DX);
+            uint32_t at = c256 ? y * pitch + x : y * pitch + x / 8;     /* bytes */
+            uint32_t units = c256 ? at / 4 : at;
+            seq(0x06, 0xEA);
+            seq(0xF6, (uint8_t)((r->xf6 & ~0x30) | ((units >> 16) & 3) << 4));
+            crtc(0x0C, (uint8_t)(units >> 8));
+            crtc(0x0D, (uint8_t)units);
+            attr(0x13, (uint8_t)(c256 ? (at & 3) * 2 : x & 7));
+        } else {
+            uint32_t units = (uint32_t)((r->xf6 >> 4) & 3) << 16 | (uint32_t)r->crtc[0x0C] << 8 | r->crtc[0x0D];
+            uint32_t at = c256 ? units * 4 + ((r->attr[0x13] & 7) >> 1) : units;
+            X86_REG16(c, X86_CX) = (uint16_t)(c256 ? at % pitch : (at % pitch) * 8 + (r->attr[0x13] & 7));
+            X86_REG16(c, X86_DX) = (uint16_t)(at / pitch);
+            R_BH(c) = 0;
+        }
+        X86_REG16(c, X86_AX) = ok;
+        break;
+    }
+    default:
+        break;
+    }
+}
+#endif
 
 /* ---- INT 10h ---- */
 
@@ -1625,6 +2219,18 @@ void bios_vga_int10(x86_t *c)
             save_restore(c);
         }
         break;
+#if PC_V7
+    case 0x4F:
+        if (pc.cfg.svga) {
+            vesa(c);
+        }
+        break;
+    case 0x6F:
+        if (pc.cfg.svga) {
+            v7_functions(c);
+        }
+        break;
+#endif
     default:
         break;
     }

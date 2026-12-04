@@ -10,7 +10,9 @@
  *   PC_DUMP_HD=<file>              write C:'s sectors to the file and stop (a folder's)
  *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end,
  *                                  the 286's descriptor tables' registers in <file>.cpu
- *   PC_VIDEO=cga|herc|ega|vga   PC_CPU=8088|8086   PC_RAM=<KB>
+ *   PC_DUMP_VGA=<file>             the EGA's or VGA's registers (vga_regs_t) there at the end, then
+ *                                  its memory (256 KB, the Video Seven's 1 MB; the planes interleaved)
+ *   PC_VIDEO=cga|herc|ega|vga|v7 (v7: the Video Seven VGA, 1 MB)   PC_CPU=8088|8086 (386|386sx with PC_MACHINE=at)   PC_RAM=<KB>
  *   PC_BIOS=<rom file>             a real BIOS instead of the built-in one
  *   PC_MACHINE=at (an 80286 at PC_MHZ, default 6, with PC_EXT KB extended)
  *   PC_TYPE="<frame>:<text>;..."   type text from that frame (\n Enter)
@@ -27,7 +29,9 @@
  *   PC_WAV=<file.wav>              the speaker's sound
  *   PC_PRINTER=<file>              LPT1's printer: what's printed, appended
  *   PC_MIDI=<file>                 the Sound Blaster's MIDI out: the bytes sent, appended
- *   PC_FPU                         a coprocessor (the 8087, the AT's 287)
+ *   PC_FPU                         a coprocessor (the 8087, the AT's 287, the 386's 387)
+ *   PC_DRAM=<page bits>:<hit>:<miss>   the 386's page-mode DRAM, its wait states (pc.c's
+ *                                  by the MHz otherwise: 12 or 11, 0, ~100 ns)
  *   PC_LOG13                       log INT 13h calls and the hard disk controller's commands
  *   PC_QUIET                       no frame summary
  *   PC_DEBUG=<port>                serve the debugger (esp32emu's docs/debugger.md) and run
@@ -40,6 +44,10 @@
 #include "pc_internal.h"
 #include "emudbg.h"
 #include "x86.h"
+#include "video.h"
+
+const vga_regs_t *vga_regs(void);
+uint8_t *vga_planes(void);
 
 extern bool pc_log_int13;
 bool disk_read(int d, uint32_t lba, uint32_t count, uint8_t *dst);
@@ -157,13 +165,15 @@ int main(int argc, char **argv)
     s_cfg.cpu_hz = s_cfg.cpu == X86_8086 ? 8000000 : 4772727;
     if (getenv("PC_MACHINE") && !strcmp(getenv("PC_MACHINE"), "at")) {
         s_cfg.board = PC_AT;
-        s_cfg.cpu = getenv("PC_CPU") && !strcmp(getenv("PC_CPU"), "386") ? X86_80386 : X86_80286;
+        const char *cpu = getenv("PC_CPU") ? getenv("PC_CPU") : "";
+        s_cfg.cpu = !strcmp(cpu, "386") ? X86_80386 : !strcmp(cpu, "386sx") ? X86_80386SX : X86_80286;
         s_cfg.cpu_hz = (uint32_t)(getenv("PC_MHZ") ? atoi(getenv("PC_MHZ")) : 6) * 1000000;
         s_cfg.ext_kb = getenv("PC_EXT") ? (uint32_t)atoi(getenv("PC_EXT")) : 1024;
     }
     const char *video = getenv("PC_VIDEO") ? getenv("PC_VIDEO") : "cga";
     s_cfg.video = !strcmp(video, "herc") ? PC_HERCULES : !strcmp(video, "ega") ? PC_EGA
-                  : !strcmp(video, "vga") ? PC_VGA : PC_CGA;
+                  : !strcmp(video, "vga") || !strcmp(video, "v7") ? PC_VGA : PC_CGA;
+    s_cfg.svga = !strcmp(video, "v7");
     s_cfg.conv_kb = getenv("PC_RAM") ? (uint16_t)atoi(getenv("PC_RAM")) : 640;
     if (getenv("PC_BIOS")) {
         static uint8_t rom[0x10000];
@@ -195,6 +205,13 @@ int main(int argc, char **argv)
     if (!pc_init(&s_cfg)) {
         fprintf(stderr, "pc_init failed\n");
         return 1;
+    }
+    {   /* PC_DRAM: the 386's memory otherwise than pc.c makes it (calibrating) */
+        const char *e = getenv("PC_DRAM");
+        int b, h, m;
+        if (e && sscanf(e, "%d:%d:%d", &b, &h, &m) == 3) {
+            x86_set_dram(&pc.cpu, b, h, m);
+        }
     }
     if ((e = getenv("PC_FLOPPY_A")) && !pc_floppy_insert(0, e)) {
         fprintf(stderr, "%s: not a floppy image\n", e);
@@ -343,6 +360,14 @@ int main(int argc, char **argv)
         }
     }
     write_ppm(out);
+    if ((e = getenv("PC_DUMP_VGA")) && (s_cfg.video == PC_EGA || s_cfg.video == PC_VGA)) {
+        FILE *f = fopen(e, "wb");
+        if (f) {
+            fwrite(vga_regs(), 1, sizeof(vga_regs_t), f);
+            fwrite(vga_planes(), 1, s_cfg.svga ? 0x100000 : 0x40000, f);
+            fclose(f);
+        }
+    }
     if ((e = getenv("PC_DUMP_RAM"))) {
         FILE *f = fopen(e, "wb");
         size_t n = PC_RAM_BYTES(s_cfg.board == PC_AT ? s_cfg.ext_kb : 0);
