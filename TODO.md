@@ -62,9 +62,15 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      VDDVGA, INT 13h through paging, the sequencer's whole index).
    - CR0/2/3, DR0-7 and TR6/7 for MOV (DR7's breakpoints only if something
      needs them); DX after reset 03xxh (DX) or 23xxh (SX).
+     Done with the real mode step (no DR7 breakpoints: nothing wanted them).
    - **The 387** (`x87.c`): FSIN, FCOS, FSINCOS, FPREM1, FUCOM(P)(P), affine
      infinity only, the 32-bit FSTENV/FSAVE layouts (28 and 108 bytes) and
      operand pointers, CR0's ET. The Coprocessor row's On is a 387 there.
+     Done 2026-12-04 (CLAUDE.md, "The 386"): `fpu387.S` all 39, `fpu.S` on
+     the 386 too (affine), QBasic's functions in DOS and in a DOS box under
+     386 Enhanced Mode; FPREM's C1 and C3 had been swapped (the 287's too).
+     Left: the 387's IE on unnormals and pseudo-NaNs (the 287 takes them),
+     its clocks (with the time step), the board's Coprocessor row.
    - **Time and addresses**: the 386's clocks (Intel's 386DX tables); the
      DX's 32-bit bus (a misaligned doubleword two transfers), the SX's
      16-bit one (every doubleword two, its code 16 bits at a time); wait

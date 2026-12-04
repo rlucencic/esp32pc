@@ -401,6 +401,23 @@ the 386EX's own peripherals (20h-21h), 9 IDIVs the 386EX doesn't fault on
   next fetch, the pushed IP 0000.
 - PUSH sreg with 32-bit operands moves ESP by 4, writing 16 bits.
 
+The coprocessor on a 386 is a 387 (`x87_reset()` by the CPU's model,
+2026-12-04): FSIN, FCOS, FSINCOS (through doubles, as the 287's functions;
+from 2^63 on C2 and ST as it is), FPREM1 (the quotient to the nearest,
+ties to even, the case |ST| above half of |ST(1)| included), FUCOM, FUCOMP,
+FUCOMPP (IE for signalling NaNs only), affine infinity whatever IC says,
+FSETPM nothing: the environment's layout goes by the CPU's mode (real and
+V86 the real-mode one) and the operand size (14 or 28 bytes, FSAVE 94 or
+108; the 28-byte layout's top halves FFFFh, as Bochs stores them), the
+instruction and operand offsets 32 bits; CR0's ET from the coprocessor at
+reset. `fpu387.S` checks them (the protected-mode layouts in a 32-bit
+segment). FPREM's quotient bits had C1 and C3 the wrong way round (Intel:
+C0 Q2, C3 Q1, C1 Q0) since the 8087: `fpu.S`'s quotient 3 (011) couldn't
+tell, its quotient 5 does. Not done: the 387's IE on unnormals and
+pseudo-NaNs (it refuses what the 287 normalizes), its clocks (the 287's).
+QBasic's SIN, COS, ATN, SQR, EXP and LOG print right in DOS and in a DOS
+box under 386 Enhanced Mode (`FPU=1` with `pcrun386.py`).
+
 ## Testing
 
 - **Host build**: `make -C components/ibmpc/host`, then `build/pc_host
@@ -434,9 +451,10 @@ the 386EX's own peripherals (20h-21h), 9 IDIVs the 386EX doesn't fault on
   `PC_MOUSE`), `sound` (AdLib timer and note, the DSP's reset, version,
   DMA blocks and IRQs; DSP 2.01's rules: a masked channel's wait, single
   after auto-init, high-speed blocks and their reset, MIDI UART mode,
-  ADPCM blocks; with `PC_WAV` and `PC_MIDI`: F8 E1 90 3C 7F; 1100 frames), `fpu` (with `PC_FPU`: 27 checks on
-  the AT's 287 or the XT's 8087, ending with the control word and the BAD
-  count). They run on the boards too (upload, insert, `r`).
+  ADPCM blocks; with `PC_WAV` and `PC_MIDI`: F8 E1 90 3C 7F; 1100 frames), `fpu` (with `PC_FPU`: 28 checks on
+  the AT's 287, the XT's 8087 or the 386's 387, ending with the control word and the BAD
+  count), `fpu387` (`PC_CPU=386 PC_FPU=1`: the 387's own, 39 checks, the BAD
+  count last: the first lines scroll off). They run on the boards too (upload, insert, `r`).
 - **Disk images of files**: `node pcfiles.js` through a small wrapper
   (walk a folder into `{path, data, date}`, `pack()`) makes the web page's
   images on the host; `fsck_msdos -n` checks them (the partition, from

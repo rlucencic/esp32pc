@@ -1,6 +1,7 @@
 /* The coprocessor (PC_FPU=1): found as programs look for it, the BIOS's
  * equipment bit, arithmetic, the functions, integers and BCD, comparisons,
- * FPREM's quotient bits, FXAM, the 287's (and 8087's) projective infinity,
+ * FPREM's quotient bits, FXAM, the 287's (and 8087's) projective infinity
+ * (the 387's affine one on a 386: fpu387.S has the rest of its own),
  * FSAVE and FRSTOR, exact 64- and 80-bit moves, an integer overflow, and an
  * unmasked zero divide reaching INT 2 (the AT's IRQ 13 through INT 75h,
  * the XT's NMI). Each line: the value, what it should be, OK or BAD; at
@@ -11,6 +12,30 @@
 #define CHECK(label, want)  movw $A(label), %si; movw $(want), %bx; call check
 
 main:
+    /* ---- a 386 (and its 387): FLAGS bits 12-14 kept in real mode ---- */
+    pushf                           /* (put back at the end) */
+    pushf
+    popw %ax
+    andw $0x0FFF, %ax
+    pushw %ax
+    popf
+    pushf
+    popw %ax
+    andw $0xF000, %ax
+    cmpw $0xF000, %ax               /* (the 8086 sets them all) */
+    je 1f
+    pushf
+    popw %ax
+    orw $0x7000, %ax
+    pushw %ax
+    popf
+    pushf
+    popw %ax
+    testw $0x7000, %ax
+    jz 1f
+    movb $1, A(is386)
+1:  popf
+
     /* ---- there: FNINIT, FNSTSW 0, FNSTCW 037F (the 287) or 03FF (the 8087) ---- */
     movw $0xFFFF, A(w)
     fninit
@@ -110,6 +135,19 @@ main:
     andw $0x4700, %ax
     CHECK(t_premcc, 0x4200)
 
+    /* ---- 16 FPREM 3 = 1, quotient 5: C0 (Q2) and C1 (Q0), not C3 (Q1) ---- */
+    filds A(i_3)
+    filds A(i_16)
+    fprem
+    fnstsw A(w)
+    fistps A(l)
+    fstp %st(0)
+    movw A(l), %ax
+    CHECK(t_prem5, 1)
+    movw A(w), %ax
+    andw $0x4700, %ax
+    CHECK(t_prem5cc, 0x0300)
+
     /* ---- 1 against 2: less (C0) ---- */
     filds A(i_2)
     fld1
@@ -130,7 +168,12 @@ main:
     fnstsw A(w)
     movw A(w), %ax
     andw $0x4504, %ax
-    CHECK(t_inf, 0x4004)
+    movw $0x4004, %bx               /* equal, projective */
+    cmpb $0, A(is386)
+    je 1f
+    movw $0x0104, %bx               /* less (C0): affine */
+1:  movw $A(t_inf), %si
+    call check
 
     /* ---- FXAM of -0: zero (C3), negative (C1) ---- */
     fldz
@@ -254,6 +297,7 @@ i_3:        .word 3
 i_4:        .word 4
 i_8:        .word 8
 i_10:       .word 10
+i_16:       .word 16
 i_10000:    .word 10000
 l_1234567:  .long 1234567
 l_40000:    .long 40000
@@ -262,6 +306,7 @@ t_in:       .quad 0xC000000000001235    /* 6.0000...01 (bits below a double's) *
             .word 0x4001
 cw_ze:      .word 0x037B                /* ZE unmasked (and the 8087's interrupts on) */
 cw0:        .word 0
+is386:      .byte 0
 nmis:       .byte 0
 bads:       .word 0
 w:          .word 0
@@ -286,8 +331,10 @@ t_2xm1:     .asciz "(2^0.5 - 1) x 10000: "
 t_log:      .asciz "log2(8): "
 t_prem:     .asciz "10 FPREM 3: "
 t_premcc:   .asciz "FPREM's C3 C1: "
+t_prem5:    .asciz "16 FPREM 3: "
+t_prem5cc:  .asciz "FPREM's C0 C1 (5): "
 t_com:      .asciz "1 FCOM 2 (C0): "
-t_inf:      .asciz "+inf FCOM -inf, ZE: "
+t_inf:      .asciz "+inf FCOM -inf, ZE (387 less): "
 t_xam:      .asciz "FXAM -0: "
 t_save:     .asciz "FSAVE, FRSTOR: "
 t_q:        .asciz "FILD/FISTP qword, top: "
