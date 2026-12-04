@@ -29,12 +29,17 @@
   <img alt="Windows 3.0 on the emulated PC/AT: Program Manager with its Main group (File Manager, Control Panel, Print Manager, Clipboard, DOS Prompt, Windows Setup, Read Me) and the About box: Microsoft Windows Version 3.00a, Standard Mode, Free Memory 3756K, Free System Resources 86%" src="docs/images/windows30.png" width="49%">
   <img alt="Solitaire with a fresh deal under Windows 3.0, and the analog Clock in front of it" src="docs/images/windows30-apps.png" width="49%">
   <br>
+  <img alt="OS/2 1.1's Presentation Manager: an OS/2 windowed command prompt where VER answers The Microsoft Operating System/2 Version is 1.10 and DIR /W lists C:\ with 25008128 bytes free" src="docs/images/os2-command.png" width="49%">
+  <img alt="OS/2 1.1's File System: the directory tree of C: (OS2 with DLL, INSTALL, INTRO and SYSTEM, and SPOOL) and the window of C:\OS2, 92 files of 2728 kilobytes" src="docs/images/os2-files.png" width="49%">
+  <br>
   <sub>FreeDOS 1.3 on the emulated PC/XT: its installer on the CGA, and the Hercules card's
   text with two blank hard disks. Minix 2.0.4 running the PC/AT's 80286 in protected mode,
   and the VGA's 256 colours (a test program): from the desktop build of the same
   emulator (<code>components/ibmpc/host</code>). Windows 3.0 in Standard Mode on the Tab5
   (the 80286 at 6 MHz, 4 MB of extended memory, MS-DOS 6.22): Program Manager and its
-  About box, Solitaire and the Clock.</sub>
+  About box, Solitaire and the Clock. OS/2 1.1's Presentation Manager on the Tab5 (the
+  80286 at 12 MHz, 4 MB of extended memory, its EGA driver on the VGA): a windowed
+  command prompt and the File System.</sub>
 </p>
 
 esp32pc turns a Makerfabs MaTouch ESP32-S3 7" or an M5Stack Tab5 into an
@@ -102,7 +107,9 @@ x86 core.
   16-bit kernel runs on it, with its own floppy and hard disk drivers, and
   **Windows 3.0 in Standard Mode** (installed from its floppies onto MS-DOS
   6.22, with the mouse and the VGA: Program Manager, File Manager, Clock,
-  Solitaire).
+  Solitaire), and **OS/2 1.1** (installed from its floppies onto a blank
+  hard disk: Presentation Manager, its command prompts in windows, the
+  File System, the DOS box).
 - **The PC/XT**: its interrupt controller, timer (the 18.2 Hz tick, the
   speaker's channel) and keyboard port; its memory map.
 - **The PC/AT**: extended memory (FreeDOS's FDXMS286 XMS driver and DOS
@@ -165,7 +172,8 @@ x86 core.
   emulators show their systems' (and which program holds the rest), and the
   free extended memory as the XMS driver (HIMEM) hands it out. While
   Windows 3.0 runs in Standard Mode it says so, and shows Windows' own free
-  memory, read from its heap (within a few KB of its About box).
+  memory, read from its heap (within a few KB of its About box); while
+  OS/2 runs, the free memory its kernel counts and the DOS box's.
 - **The debugger**: breakpoints, stepping, registers, memory and the
   disassembly from VS Code over WiFi (esp32emu's debugger and its
   extension).
