@@ -35,7 +35,12 @@
 static inline void *pc_calloc_pages(size_t s)
 {
     void *p = NULL;
+#ifdef _WIN32
+    p = _aligned_malloc(s, 4096);       /* (never freed) */
+    if (p != NULL) {
+#else
     if (posix_memalign(&p, 4096, s) == 0) {
+#endif
         memset(p, 0, s);
     }
     return p;

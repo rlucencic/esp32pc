@@ -649,7 +649,7 @@ static void print_screen(x86_t *c)
         return;
     }
     pc.ram[0x500] = 1;
-    typeof(c->r) saved = c->r;
+    union x86_regs saved = c->r;
     R_AH(c) = 0x0F;                 /* the columns, the page */
     bios_int10(c);
     int cols = R_AH(c), page = R_BH(c);
