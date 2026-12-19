@@ -68,7 +68,7 @@ static uint64_t byte_clocks(void)
         divisor = 96;               /* (not set: 1200 baud) */
     }
     uint32_t bits = 1 + 5 + (u.lcr & 3) + ((u.lcr & 0x08) ? 1 : 0) + ((u.lcr & 0x04) ? 2 : 1);
-    return (uint64_t)bits * divisor * pc.cfg.cpu_hz / 115200;
+    return (uint64_t)bits * divisor * pc.hz / 115200;
 }
 
 static void receive(uint8_t v)

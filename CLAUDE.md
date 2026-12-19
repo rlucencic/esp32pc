@@ -319,6 +319,56 @@ shared with the other projects: after another one, a full `flash`.
   that starts the active partition: `SYS C:` (FreeDOS, DOS 4+) or `FORMAT C:
   /S` makes them bootable.
 
+## The 286's time (TODO 2, 2026-12-19)
+
+The AT's 286 ran CPU code 25-70% fast (TOPBENCH 0.40c against its
+database's real ATs: `~/Development/pc-dl/topbench-2026-12-04/` on the
+Linux PC; its sources, github.com/MobyGamer/TOPBENCH, say what each test
+runs). Its loop charged Intel's clocks alone, which assume a full queue.
+Now (`../esp32emu/components/x86/x86.c`, `queue_time()`):
+
+- **The queue**: 6 bytes, a word a transfer (2 clocks and the wait
+  states: `xfer`), counted in half clocks; the bus fetches in the time an
+  instruction leaves it after its data transfers (counted in `busy`), an
+  instruction whose bytes aren't there waits. A jump empties it (`bank`
+  -1, the 286's near jumps in the code window too) and the instruction at
+  its target waits for all its bytes before it runs (Intel's +m). The
+  SingleStepTests' cycles agree without wait states: `ssts -m 286 -t`
+  (each test from a jump: the queue empty), each opcode file's cycles less
+  ours 8 for INC, MOV, ALU, PUSH, POP and the strings (the test's own
+  HALT), 8-9.5 for the memory forms, 10 for JMP (its target's HALT
+  fetched after it).
+- **A data transfer waits a clock** for the code fetch under way (two at
+  most an instruction), whether or not the code keeps the bus busy:
+  without it TOPBENCH's straight code (opcodes, addressing, 3D) ran 7-13%
+  fast at 6, 8 and 12 MHz with the wait state, and 11-24% against the
+  XT-286's 6 MHz without one. Fitted, not traced.
+- **The DRAM refresh** (`pc.c`'s `pc.hz`): 4 clocks every 18 PIT ticks
+  (15.1 us) on the AT's 286: its clocks a second of the machine's time are
+  `cpu_hz` less them (4.4% at 6 MHz, 2.2% at 12), the timers, frames and
+  disks reckoned in those; the POST line and the 386's wait states keep
+  the nominal clock. TOPBENCH's memory test (string moves, the bus all
+  data) was 3-4% fast without it. Spread evenly: stealing the clocks at a
+  run's end missed TOPBENCH's tests (inside one run with interrupts off).
+
+TOPBENCH now (ours, then the real ones'): 6 MHz memory 1257 (1245),
+opcodes 550 (542), addressing 740 (705), 3D 507 (526); 8 MHz 932 (923),
+408 (397), 548 (514), 377 (388); 12 MHz 614 (615-624), 268 (264-268), 362
+(343-348), 248 (260-264). Its score stays above the real ones' (6 MHz 14
+against 11-12, 12 MHz 29 against 21-27): the video test, 357 at 6 MHz
+and 174 at 12 against real cards' 416-1480 and 374-852. The 286's loop
+has no slow window for the ISA bus's video memory (the 386's
+`x86_set_slow()`): not done.
+
+Checked: the 8088's, 8086's and 286's suites as before (0, 0, 17 of
+1,478,000), `pm`, `pm89`, `fdc`, `hdc`, `sound`, `fpu` and `mouse` on the
+286, the 386's and 486's TOPBENCH and tests unchanged, OS/2 1.1 to its
+desktop, sdlpc's smoke tests on the Pi (Windows 3.0 in Standard Mode on
+the 286). The cost (the host, the benchmark floppy at 12 MHz): each
+instruction ~25% more host time, 19% fewer instructions a second of the
+machine's time, so 3% more host time for it (6 MHz: 2.6%). Not yet
+measured on the boards (the Tab5's 12 MHz benchmark was core 1 72-76%).
+
 ## The 386 (TODO 1, under way)
 
 `../esp32emu/components/x86/x386.c`, an engine of its own beside the
@@ -451,8 +501,8 @@ straight code (its fetch and data in different pages) wanted 2, as
 page-mode DRAM gives. The SingleStepTests' 386EX traces (a 16-bit bus,
 no wait states, from an empty queue to a HLT that takes ~14) agree: `ssts
 -m 386sx -t`, each opcode file's cycles less clocks, 14 for the short
-ones, the median ~17 now (24.5 before). The 286 isn't changed (TODO 2:
-it's 25-40% fast). The host takes 26% less time for a 20 MHz 386 than
+ones, the median ~17 now (24.5 before). The 286 was 25-40% fast then
+(TODO 2: its own queue since 2026-12-19, "The 286's time" below). The host takes 26% less time for a 20 MHz 386 than
 before (fewer instructions a second, as the real one runs).
 The addresses: the DX's bus is 32 bits (its mask FFFFFFFFh, A20 clearing
 bit 20 of the physical address), past 16 MB nothing (FFh) but the top 64

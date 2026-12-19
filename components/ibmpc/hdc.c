@@ -56,7 +56,7 @@ static void set_irq(bool on)
 
 static void later(uint32_t us)
 {
-    h.when = pc_now() + (uint64_t)us * (pc.cfg.cpu_hz / 1000) / 1000;
+    h.when = pc_now() + (uint64_t)us * (pc.hz / 1000) / 1000;
     pc_schedule(h.when);
 }
 

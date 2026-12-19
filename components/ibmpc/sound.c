@@ -73,7 +73,7 @@ static void queue(uint16_t reg, uint8_t value)
 
 static uint64_t us(uint32_t n)
 {
-    return (uint64_t)n * pc.cfg.cpu_hz / 1000000;
+    return (uint64_t)n * pc.hz / 1000000;
 }
 
 /* The status: the timers that ran out since they started (and aren't masked) */

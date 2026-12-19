@@ -62,6 +62,7 @@ typedef struct {
      * (0.32 fixed point); clk = base_clk + (tick - base_tick) * inv (16.16).
      * The bases move on each frame, which keeps the products in 64 bits.
      */
+    uint32_t hz;                    /* CPU clocks a second of the machine's time (pc_init()) */
     uint32_t pit_mul, pit_inv;
     uint64_t base_clk, base_tick;
     uint32_t base_frac;             /* the tick's fraction at base_clk (0.32) */

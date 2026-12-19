@@ -263,13 +263,25 @@ bool pc_init(const pc_config_t *cfg)
     }
     pc.cfg = *cfg;
     pc.ram = cfg->ram;
+    /* The CPU's clocks in a second of the machine's time (every time
+     * reckoned in clocks: the timers, the frames, the disks). The AT's DRAM
+     * refresh takes the bus 4 clocks (a transfer with its wait state, and
+     * the hold's) every 18 PIT ticks (15.1 us): its 286 runs that much less,
+     * 4.4% at 6 MHz, 2.2% at 12 (TOPBENCH's memory test against the real
+     * ATs: esp32pc's TODO 2). The 386's and 486's DRAM times were fitted
+     * against theirs with it inside (x86_set_dram() below).
+     */
+    pc.hz = cfg->cpu_hz;
+    if (cfg->board == PC_AT && cfg->cpu == X86_80286) {
+        pc.hz -= (uint32_t)(4 * (uint64_t)PIT_HZ / 18);
+    }
     /* PIT ticks against CPU clocks: the XT's 4.77 MHz is exactly four */
-    if (cfg->cpu_hz >= 4772720 && cfg->cpu_hz <= 4772730) {
+    if (pc.hz >= 4772720 && pc.hz <= 4772730) {
         pc.pit_mul = 1u << 30;
         pc.pit_inv = 4u << 16;
     } else {
-        pc.pit_mul = (uint32_t)(((uint64_t)PIT_HZ << 32) / cfg->cpu_hz);
-        pc.pit_inv = (uint32_t)(((uint64_t)cfg->cpu_hz << 16) / PIT_HZ);
+        pc.pit_mul = (uint32_t)(((uint64_t)PIT_HZ << 32) / pc.hz);
+        pc.pit_inv = (uint32_t)(((uint64_t)pc.hz << 16) / PIT_HZ);
     }
     x86_bus_t bus = s_bus;
     if (cfg->board != PC_AT) {

@@ -84,7 +84,7 @@ static void update_irq(void)
         s_irq_at = NEVER;
         pic_irq(6, false);
     } else if (s_irq_at == NEVER) {
-        s_irq_at = pc_now() + pc.cfg.cpu_hz / 1000;
+        s_irq_at = pc_now() + pc.hz / 1000;
         pc_schedule(s_irq_at);
     }
 }

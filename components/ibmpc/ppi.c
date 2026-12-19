@@ -23,7 +23,7 @@ static uint64_t s_clock_low_at;     /* when its clock was pulled low, NEVER */
 
 static uint32_t ms(int n)
 {
-    return pc.cfg.cpu_hz / 1000 * (uint32_t)n;
+    return pc.hz / 1000 * (uint32_t)n;
 }
 
 void ppi_reset(void)

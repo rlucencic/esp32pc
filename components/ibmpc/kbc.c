@@ -35,7 +35,7 @@ static uint64_t s_ready_at;
 
 static uint32_t ms(int n)
 {
-    return pc.cfg.cpu_hz / 1000 * (uint32_t)n;
+    return pc.hz / 1000 * (uint32_t)n;
 }
 
 static void reply(uint8_t b)

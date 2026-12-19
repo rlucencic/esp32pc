@@ -60,10 +60,10 @@ const uint16_t cga_rgb565[16] = {
 static void work_out_timing(void)
 {
     s_card->geometry(&adapter, &s_geo);
-    uint64_t num = (uint64_t)pc.cfg.cpu_hz * (uint32_t)s_geo.dots_line * (uint32_t)s_geo.lines;
+    uint64_t num = (uint64_t)pc.hz * (uint32_t)s_geo.dots_line * (uint32_t)s_geo.lines;
     s_frame_whole = (uint32_t)(num / s_geo.dot_hz);
     s_frame_frac = (uint32_t)(((num % s_geo.dot_hz) << 32) / s_geo.dot_hz);
-    s_dots_per_clk = (uint32_t)(((uint64_t)s_geo.dot_hz << 16) / pc.cfg.cpu_hz);
+    s_dots_per_clk = (uint32_t)(((uint64_t)s_geo.dot_hz << 16) / pc.hz);
     s_geo_dirty = false;
 }
 

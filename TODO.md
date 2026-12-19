@@ -193,6 +193,13 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    against the bus time an instruction leaves) is the model to try, weighed
    against the 286's speed on the boards (its loop is the hot one), and the
    Tab5's 12 MHz benchmark rerun; the database's 286s to compare with.
+   Done 2026-12-19 (CLAUDE.md, "The 286's time"): a 6-byte queue, a
+   jump's target fetched before it runs, a clock for each data transfer,
+   the DRAM refresh (`pc.hz`); TOPBENCH's tests within 1-7% of the real
+   ATs' at 6, 8 and 12 MHz. Left: the Tab5's 12 MHz benchmark (the host:
+   3% more time a second of the machine's), and the ISA bus's video
+   memory (the 286 has no slow window: TOPBENCH's video test 2x fast at
+   12 MHz).
 
 3. **Profile the MaTouch during Wolfenstein 3D gameplay.** Repeat a fixed
    shareware gameplay sequence with PC speaker, AdLib and Sound Blaster output

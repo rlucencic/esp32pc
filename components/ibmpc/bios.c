@@ -837,7 +837,7 @@ static void int15(x86_t *c)
     case 0x86: {                    /* wait CX:DX microseconds */
         if (!s_waiting) {
             uint32_t us = (uint32_t)X86_REG16(c, X86_CX) << 16 | X86_REG16(c, X86_DX);
-            s_wait_until = pc_now() + (uint64_t)us * (pc.cfg.cpu_hz / 1000) / 1000;
+            s_wait_until = pc_now() + (uint64_t)us * (pc.hz / 1000) / 1000;
             s_waiting = true;
         }
         if (pc_now() < s_wait_until) {

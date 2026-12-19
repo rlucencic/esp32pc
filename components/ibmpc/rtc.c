@@ -28,7 +28,7 @@ static uint64_t s_epoch_clk;        /* the CPU's clocks then */
 static time_t rtc_time(void)
 {
     time_t board = time(NULL);
-    time_t machine = s_epoch + (time_t)((pc_now() - s_epoch_clk) / pc.cfg.cpu_hz);
+    time_t machine = s_epoch + (time_t)((pc_now() - s_epoch_clk) / pc.hz);
     return machine > board ? machine : board;
 }
 static uint64_t s_next;             /* the next periodic interrupt (CPU clocks), NEVER */
@@ -73,7 +73,7 @@ static uint32_t period(void)
         rate += 7;
     }
     uint32_t hz = 32768u >> (rate - 1);
-    return pc.cfg.cpu_hz / hz;
+    return pc.hz / hz;
 }
 
 static void plan(void)
@@ -181,8 +181,8 @@ uint8_t rtc_read(int port)
          * (programs wait for it before they read the time), while the
          * divider runs and SET is off
          */
-        uint64_t into = (pc_now() - s_epoch_clk) % pc.cfg.cpu_hz;
-        if ((v & 0x70) == 0x20 && !(s_ram[0x0B] & 0x80) && into >= pc.cfg.cpu_hz - pc.cfg.cpu_hz / 4096) {
+        uint64_t into = (pc_now() - s_epoch_clk) % pc.hz;
+        if ((v & 0x70) == 0x20 && !(s_ram[0x0B] & 0x80) && into >= pc.hz - pc.hz / 4096) {
             v |= 0x80;
         }
     } else if (reg == 0x0C) {
