@@ -601,13 +601,20 @@ emulation's thread 73% of a core at Program Manager (its idle loop traps
 into the VMM). DOOM 1.1 (the registered version's DEICE pieces joined into
 its LHA SFX, unpacked in DOS) runs under DOS/4GW: `doom -timedemo demo1`
 1077 gametics in 1204 realtics on the DX2-66 (31.3 fps), 1719 on the
-DX-33 (21.9), 5990 on the 386DX-33 (6.3); likely fast for the 486s (no
-address generation interlock in the clocks; not measured against a real
-one with this demo). In sdlpc on the Pi 5 the DX2's DOOM demo runs at
-100%, the emulation's thread 75-76% of a core, the window 11-12% at ~60
-pictures a second. The status line's instructions undercount where
-faults are frequent (a run that ends in one doesn't add its count: WfW's
-~800 a frame).
+DX-33 (21.9), 5990 on the 386DX-33 (6.3). Against real 486s: DOOM 1.9's
+shareware (id's, freely given; idgames' `doom19s.zip`, 7-Zip unpacks its
+joined pieces) and the usual benchmark, `doom -timedemo demo3`, high
+detail, screenblocks 9 (the Doom benchmark list at
+complang.tuwien.ac.at/misc/doombench.html): the DX2-66 2744 realtics with
+the Sound Blaster (27.2 fps; 2693 without), the DX-33 3898 (19.2), the
+SX-25 5004 (14.9). The list's DX2-66s with VLB or PCI video took 2159-3023
+(24.7-34.6 fps), with ISA video ~4000 (18.6); its SX-33 4240. So the
+486's clocks stand (an address generation interlock isn't needed); the
+Video Seven is a fast ISA card. In sdlpc on the Pi 5 the DX2's DOOM demo
+runs at 100%, the emulation's thread 75-76% of a core, the window 11-12%
+at ~60 pictures a second. The status line's instructions undercounted
+where faults are frequent (a run that ended in one lost its count: WfW's
+~800 a frame) until 2026-12-19 (`run_n`, x86.c's and x386.c's loops).
 
 The debugger on the 386 and 486 (esp32emu's `emudbg_arch_x86_32`): EAX to
 ESP, the six segment registers, EIP, EFLAGS, CR0, CR2, CR3 (read only),

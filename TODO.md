@@ -241,9 +241,11 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    Windows for Workgroups 3.11 and DOOM 1.1 (DOS/4GW) run too (CLAUDE.md,
    "The 486"; two machine faults found on the way and fixed: the PIC's
    withdrawn requests, 15 MB's last 64 KB).
-   Left: DOOM's speed (its timedemo 31.3 fps on the DX2-66, likely fast:
-   the address generation interlock isn't in the clocks), the debugger
-   stepping 32-bit code from VS Code (its protocol checked by a script),
-   the FPU's alignment checks, the 486's PCD and PWT page bits (every page
-   cached), VME and CR4 (the later 486s'), a jump into a line's end, the
-   status line's instruction count across faults. Small to medium.
+   DOOM's speed checked (2026-12-19, CLAUDE.md "The 486"): DOOM 1.9's
+   benchmark (demo3) 27.2 fps on the DX2-66, real ones 24.7-34.6 with VLB
+   video: the clocks stand. The status line's instruction count across
+   faults fixed the same day (`run_n`).
+   Left: the debugger stepping 32-bit code from VS Code (its protocol
+   checked by a script), the FPU's alignment checks, the 486's PCD and PWT
+   page bits (every page cached), VME and CR4 (the later 486s'), a jump
+   into a line's end. Small to medium.
