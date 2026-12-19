@@ -122,7 +122,7 @@ void rtc_reset(void)
     s_ram[0x14] = (uint8_t)(0x01 | (pc.cfg.fpu ? 0x02 : 0) | (display << 4) | ((PC_FLOPPIES - 1) << 6));
     s_ram[0x15] = (uint8_t)pc.cfg.conv_kb;
     s_ram[0x16] = (uint8_t)(pc.cfg.conv_kb >> 8);
-    uint32_t ext = pc.cfg.ext_kb > 0xFFFF ? 0xFFFF : pc.cfg.ext_kb;
+    uint32_t ext = pc_ext_kb();
     s_ram[0x17] = s_ram[0x30] = (uint8_t)ext;
     s_ram[0x18] = s_ram[0x31] = (uint8_t)(ext >> 8);
     s_ram[0x32] = 0x20;

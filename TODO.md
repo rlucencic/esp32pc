@@ -114,8 +114,8 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      3.1 at 1024 x 768 x 256 idle and drawing), after the segment windows'
      walk was bounded (DOS at its prompt 41% before). Accesses with paging
      on go through the TLB (half again an instruction in a DOS box): no
-     need to do better there now. Left: the debugger's and disassembler's
-     32-bit forms.
+     need to do better there now. The debugger's and disassembler's
+     32-bit forms: done 2026-12-19 with the 486 (6).
 
    The machine (`components/ibmpc`): `X86_80386` and `X86_80386SX` after
    `X86_80286` (NVS `cpu`'s old values stay valid), and each `cpu ==
@@ -217,3 +217,26 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    instructions), the boards' speed at 800 x 600 (the MaTouch's panel shows
    it one to one, the Tab5 scales it). The user's call before doing it.
    Small to medium.
+
+6. **An 80486, in sdlpc (none on the boards).** The user asked for it
+   (2026-12-19): a 486 beside the 386 on sdlpc's Machine row, the SX-25,
+   DX-33 and DX2-66 (`../sdlpc/TODO.md` 7), the boards' firmware as it is.
+   Done 2026-12-19 (CLAUDE.md, "The 486"): the core's part in x386.c
+   (BSWAP, XADD, CMPXCHG, INVD, WBINVD, INVLPG, CPUID on the DX2; CR0's NE,
+   WP, AM, NW, CD; EFLAGS' AC and ID; the alignment check; #MF; the FPU on
+   the chip), the 486's clocks, an 8 KB cache's tags and a write buffer
+   for its time (TOPBENCH within the database's 486s), the machine's part
+   (`pc.c`: the bus, the names; the POST turns the cache on), the
+   debugger's 32-bit view and the disassembler's 32-bit forms (esp32emu's
+   `x86_dbg.c`, `x86_dis.c`), `host/tests/i486.S`. Windows 3.1 in 386
+   Enhanced Mode runs on it, the DX2-66 at 100% on the Pi 5 (61-64% of a
+   core).
+   Windows for Workgroups 3.11 and DOOM 1.1 (DOS/4GW) run too (CLAUDE.md,
+   "The 486"; two machine faults found on the way and fixed: the PIC's
+   withdrawn requests, 15 MB's last 64 KB).
+   Left: DOOM's speed (its timedemo 31.3 fps on the DX2-66, likely fast:
+   the address generation interlock isn't in the clocks), the debugger
+   stepping 32-bit code from VS Code (its protocol checked by a script),
+   the FPU's alignment checks, the 486's PCD and PWT page bits (every page
+   cached), VME and CR4 (the later 486s'), a jump into a line's end, the
+   status line's instruction count across faults. Small to medium.

@@ -55,8 +55,25 @@ static void map_memory(void)
     pc_map(0xF0000, 0x10000, pc.ram + 0xF0000, X86_NO_WRITE);
     if (cfg->board == PC_AT) {
         pc_map(0x100000, cfg->ext_kb * 1024u, pc.ram + 0x100000, 0);
-        pc_map(0xFF0000, 0x10000, pc.ram + 0xF0000, X86_NO_WRITE);     /* the 286's reset */
+        if (!X86_BUS32(cfg->cpu)) {
+            /* the 286's and 386SX's reset: the ROM's copy at the top of 16
+             * MB, over the last 64 KB of 15 MB of extended memory (the BIOS
+             * reports 64 KB less: pc_ext_kb()). The 386DX's and 486s' is at
+             * the top of 4 GB (the core's)
+             */
+            pc_map(0xFF0000, 0x10000, pc.ram + 0xF0000, X86_NO_WRITE);
+        }
     }
+}
+
+uint32_t pc_ext_kb(void)
+{
+    const uint32_t below_rom = 16384 - 1024 - 64;
+    uint32_t kb = pc.cfg.ext_kb;
+    if (!X86_BUS32(pc.cfg.cpu) && kb > below_rom) {
+        kb = below_rom;
+    }
+    return kb > 0xFFFF ? 0xFFFF : kb;
 }
 
 /* ---- I/O ---- */
@@ -215,6 +232,11 @@ static void dbg_where(char *buf, size_t len)
 {
     int line, dot, lines, dots;
     video_beam(&line, &dot, &lines, &dots);
+    if (pc.cpu.model >= X86_80386 && pc.cpu.eip > 0xFFFF) {
+        snprintf(buf, len, "frame %u, line %d, CS:EIP %04X:%08X", (unsigned)pc.frames, line,
+                 pc.cpu.seg[X86_CS].sel, (unsigned)pc.cpu.eip);
+        return;
+    }
     snprintf(buf, len, "frame %u, line %d, CS:IP %04X:%04X", (unsigned)pc.frames, line,
              pc.cpu.seg[X86_CS].sel, pc.cpu.ip);
 }
@@ -268,6 +290,20 @@ bool pc_init(const pc_config_t *cfg)
         x86_set_dram(&pc.cpu, cfg->cpu == X86_80386SX ? 11 : 12, 0, miss);
         int isa = (int)((cfg->cpu_hz / 1000 * 360 + 500000) / 1000000) - 2;
         x86_set_slow(&pc.cpu, 0xA0000, 0x20000, isa > 0 ? isa : 0);
+        if (X86_IS486(cfg->cpu)) {
+            /* A 486 board's memory behind its cache: a line's fill 3-2-2-2
+             * bus clocks (~90 ns, then ~60 ns a burst: a second-level cache
+             * and page-mode DRAM between them), a write 3 (the buffer hides
+             * them); the DX2's core at twice the bus's clock. The ISA bus's
+             * video memory as the 386's, less the first transfer
+             */
+            const int mul = cfg->cpu == X86_80486DX2 ? 2 : 1;
+            const uint32_t bus_hz = cfg->cpu_hz / (uint32_t)mul;
+            const int first = pc_bus_clocks(bus_hz, 90, 2), burst = pc_bus_clocks(bus_hz, 60, 1);
+            x86_set_cache_bus(&pc.cpu, first * mul, burst * mul, pc_bus_clocks(bus_hz, 90, 2) * mul);
+            int slow = (int)((cfg->cpu_hz / 1000 * 360 + 500000) / 1000000) - first * mul;
+            x86_set_slow(&pc.cpu, 0xA0000, 0x20000, slow > 0 ? slow : 0);
+        }
     }
     /* the BIOS's traps: in its ROM, or in our option ROMs beside a real one */
     pc.cpu.trap_lo = cfg->bios_rom ? 0xC0000 : 0xF0000;
@@ -276,7 +312,7 @@ bool pc_init(const pc_config_t *cfg)
 #if EMUDBG_ENABLED
     s_dbg_cpu = (emudbg_cpu_t){
         .name = pc_cpu_name(cfg->cpu),
-        .arch = &emudbg_arch_x86,
+        .arch = cfg->cpu >= X86_80386 ? &emudbg_arch_x86_32 : &emudbg_arch_x86,
         .core = &pc.cpu,
     };
     emudbg_set_machine(&s_dbg_machine);
@@ -295,8 +331,18 @@ const char *pc_cpu_name(x86_model_t cpu)
     case X86_8086: return "8086";
     case X86_80286: return "80286";
     case X86_80386: return "80386";
-    default: return "80386SX";
+    case X86_80386SX: return "80386SX";
+    case X86_80486: return "80486DX";
+    case X86_80486SX: return "80486SX";
+    default: return "80486DX2";
     }
+}
+
+/* A bus cycle's clocks at bus_hz for ns nanoseconds, at least `least` */
+int pc_bus_clocks(uint32_t bus_hz, int ns, int least)
+{
+    int n = (int)(((uint64_t)bus_hz * (uint64_t)ns + 999999999u) / 1000000000u);
+    return n > least ? n : least;
 }
 
 void pc_reset(void)

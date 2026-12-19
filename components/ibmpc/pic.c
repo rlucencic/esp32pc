@@ -5,6 +5,14 @@
  * The initialization words (edge or level triggered, the vector base,
  * auto EOI), the mask, fixed priority (IRQ 0 first) with specific and
  * non-specific EOI and rotation, reading IRR or ISR, the poll command.
+ *
+ * Edge triggered, a request is withdrawn when its line falls before it's
+ * acknowledged, as the 8259A's IRR follows the line after the edge: a
+ * keyboard byte raised while IRQ 1 was masked and read by polling leaves
+ * no interrupt behind for when it's unmasked (Windows for Workgroups
+ * 3.11's keyboard driver left IRQ 1 masked after such a phantom). The
+ * timer's and the clock's lines (IRQ 0, 8) come as pulses here, their
+ * edges latched as before.
  */
 #include "pc_internal.h"
 
@@ -65,8 +73,8 @@ static void update(void)
         s_pic[0].lines = slave ? (uint8_t)(was | 4) : (uint8_t)(was & ~4);
         if (slave && !(was & 4)) {
             s_pic[0].irr |= 4;
-        } else if (!slave && (s_pic[0].icw1 & 0x08)) {
-            s_pic[0].irr &= (uint8_t)~4;
+        } else if (!slave) {
+            s_pic[0].irr &= (uint8_t)~4;    /* (the second chip's request withdrawn) */
         }
     }
     x86_set_intr(&pc.cpu, pending(&s_pic[0]) >= 0);
@@ -103,8 +111,8 @@ void pic_irq(int n, bool level)
         }
     } else {
         p->lines &= (uint8_t)~bit;
-        if (p->icw1 & 0x08) {
-            p->irr &= (uint8_t)~bit;
+        if ((p->icw1 & 0x08) || (n != 0 && n != 8)) {
+            p->irr &= (uint8_t)~bit;    /* (level triggered, or withdrawn: not the pulses) */
         }
     }
     update();

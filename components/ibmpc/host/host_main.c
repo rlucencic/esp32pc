@@ -12,7 +12,8 @@
  *                                  the 286's descriptor tables' registers in <file>.cpu
  *   PC_DUMP_VGA=<file>             the EGA's or VGA's registers (vga_regs_t) there at the end, then
  *                                  its memory (256 KB, the Video Seven's 1 MB; the planes interleaved)
- *   PC_VIDEO=cga|herc|ega|vga|v7 (v7: the Video Seven VGA, 1 MB)   PC_CPU=8088|8086 (386|386sx with PC_MACHINE=at)   PC_RAM=<KB>
+ *   PC_VIDEO=cga|herc|ega|vga|v7 (v7: the Video Seven VGA, 1 MB)   PC_CPU=8088|8086 (386|386sx|486|486sx|486dx2
+ *                                  with PC_MACHINE=at)   PC_RAM=<KB>
  *   PC_BIOS=<rom file>             a real BIOS instead of the built-in one
  *   PC_MACHINE=at (an 80286 at PC_MHZ, default 6, with PC_EXT KB extended)
  *   PC_TYPE="<frame>:<text>;..."   type text from that frame (\n Enter)
@@ -29,10 +30,13 @@
  *   PC_WAV=<file.wav>              the speaker's sound
  *   PC_PRINTER=<file>              LPT1's printer: what's printed, appended
  *   PC_MIDI=<file>                 the Sound Blaster's MIDI out: the bytes sent, appended
- *   PC_FPU                         a coprocessor (the 8087, the AT's 287, the 386's 387)
+ *   PC_FPU                         a coprocessor (the 8087, the AT's 287, the 386's 387; the 486DX's
+ *                                  and DX2's own: set it for them)
  *   PC_DRAM=<page bits>:<hit>:<miss>   the 386's page-mode DRAM, its wait states (pc.c's
  *                                  by the MHz otherwise: 12 or 11, 0, ~100 ns)
- *   PC_LOG13                       log INT 13h calls and the hard disk controller's commands
+ *   PC_CACHE=<first>:<burst>:<write>   the 486's bus, CPU clocks (pc.c's: 3-2-2-2 and 3 bus
+ *                                  clocks at 25 or 33 MHz, the DX2's twice)
+ *   PC_LOG13                      log INT 13h calls and the hard disk controller's commands
  *   PC_QUIET                       no frame summary
  *   PC_DEBUG=<port>                serve the debugger (esp32emu's docs/debugger.md) and run
  *                                  in real time until stopped
@@ -166,7 +170,9 @@ int main(int argc, char **argv)
     if (getenv("PC_MACHINE") && !strcmp(getenv("PC_MACHINE"), "at")) {
         s_cfg.board = PC_AT;
         const char *cpu = getenv("PC_CPU") ? getenv("PC_CPU") : "";
-        s_cfg.cpu = !strcmp(cpu, "386") ? X86_80386 : !strcmp(cpu, "386sx") ? X86_80386SX : X86_80286;
+        s_cfg.cpu = !strcmp(cpu, "386") ? X86_80386 : !strcmp(cpu, "386sx") ? X86_80386SX :
+                    !strcmp(cpu, "486") ? X86_80486 : !strcmp(cpu, "486sx") ? X86_80486SX :
+                    !strcmp(cpu, "486dx2") ? X86_80486DX2 : X86_80286;
         s_cfg.cpu_hz = (uint32_t)(getenv("PC_MHZ") ? atoi(getenv("PC_MHZ")) : 6) * 1000000;
         s_cfg.ext_kb = getenv("PC_EXT") ? (uint32_t)atoi(getenv("PC_EXT")) : 1024;
     }
@@ -206,11 +212,17 @@ int main(int argc, char **argv)
         fprintf(stderr, "pc_init failed\n");
         return 1;
     }
-    {   /* PC_DRAM: the 386's memory otherwise than pc.c makes it (calibrating) */
+    {   /* PC_DRAM: the 386's memory otherwise than pc.c makes it (calibrating);
+         * PC_CACHE: the 486's bus (first:burst:write, CPU clocks)
+         */
         const char *e = getenv("PC_DRAM");
         int b, h, m;
         if (e && sscanf(e, "%d:%d:%d", &b, &h, &m) == 3) {
             x86_set_dram(&pc.cpu, b, h, m);
+        }
+        e = getenv("PC_CACHE");
+        if (e && sscanf(e, "%d:%d:%d", &b, &h, &m) == 3) {
+            x86_set_cache_bus(&pc.cpu, b, h, m);
         }
     }
     if ((e = getenv("PC_FLOPPY_A")) && !pc_floppy_insert(0, e)) {

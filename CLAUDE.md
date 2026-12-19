@@ -83,7 +83,10 @@ shared with the other projects: after another one, a full `flash`.
   checked by `host/tests/pm.S` and by Minix 2.0.4 (its 16-bit kernel in
   protected mode, its own floppy and AT disk drivers).
 - **The AT** (`pc.c`, `kbc.c`, `rtc.c`): extended memory above 1 MB, the
-  ROM again at FF0000 for the 286's reset, one wait state on memory (the
+  ROM again at FF0000 for the 286's and 386SX's reset (over the last 64 KB
+  of 15 MB of extended memory: the BIOS reports 15,296 KB then,
+  `pc_ext_kb()`; the 386DX's and 486s' reset at the top of 4 GB, so theirs
+  is 15,360 KB, 2026-12-19), one wait state on memory (the
   IBM AT's), the 8042 (A20 through its output port, the CPU's reset through
   it or its pulse command), the CMOS clock, the second 8259 (vectors
   70h-77h). The BIOS's INT 15h has 86h (wait), 87h (block move, A20 opened
@@ -453,8 +456,10 @@ it's 25-40% fast). The host takes 26% less time for a 20 MHz 386 than
 before (fewer instructions a second, as the real one runs).
 The addresses: the DX's bus is 32 bits (its mask FFFFFFFFh, A20 clearing
 bit 20 of the physical address), past 16 MB nothing (FFh) but the top 64
-KB of 4 GB, the ROM's copy at FF0000h (its reset at FFFFFFF0h reaches the
-BIOS so); the SX's 24 bits. INT 15h AH=87h takes the DX's bases' top
+KB of 4 GB, the BIOS at F0000h (its reset at FFFFFFF0h reaches it so;
+until 2026-12-19 the ROM's copy at FF0000h, which also hid the last 64 KB
+of 15 MB of extended memory: HIMEM refused it, "unreliable XMS memory at
+00FF0004h"); the SX's 24 bits. INT 15h AH=87h takes the DX's bases' top
 bytes. `bus386.S` checks both.
 
 Its speed in sdlpc on the Pi 5 (2026-12-04, headless, the DX-33 with the
@@ -475,6 +480,93 @@ Windows 3.1 keeps each DOS box's instanced data (the keyboard buffer's
 pointers) and saves it at a switch only from a page written: a key the
 BIOS put there was lost whenever nothing else had written page 0 (letters
 typed into a DOS box gone, Enter not, by the run's timing).
+
+## The 486 (TODO 6, sdlpc's)
+
+The 386's engine (`../esp32emu/components/x86/x386.c`) with `c->i486`
+(2026-12-19): the 486SX, DX and DX2 (`X86_80486SX`, `X86_80486`,
+`X86_80486DX2`: the DX2 a DX at twice its bus's clock, with CPUID), sdlpc's
+"486" machine (the SX-25, DX-33, DX2-66), on neither board
+(`X86_HAS_386`). What the 486 adds: BSWAP (a 16-bit operand clears the
+word: undefined, Bochs's way), XADD, CMPXCHG (the destination written back
+when they differ), INVD and WBINVD (the cache's tags cleared), INVLPG,
+CPUID on the DX2 (GenuineIntel, family 4, model 3, stepping 5, the FPU its
+only feature), TR3-TR5 (read 0), CR0's NE (the FPU's errors as #MF at the
+next instruction that waits for it, instead of IRQ 13), WP (the
+supervisor's writes to read-only pages fault), AM with EFLAGS' AC (#AC(0)
+for a misaligned word or doubleword at CPL 3: the segments lose their
+windows while both are set, so the slow paths check it; the FPU's operands,
+read a byte at a time, aren't), CD and NW (a reset leaves 60000010h: the
+POST clears them, as a 486 BIOS turns its cache on), ET always set, PG
+without PE or NW without CD #GP(0), EFLAGS' AC writable (ID too on the
+DX2): how programs tell a 486 (and CPUID) from a 386. DX after reset:
+0402h, the SX 0422h, the DX2 0435h. The 386's CR0 reads its reserved bits
+as 1, bit 16 among them: the 486's bits count on a 486 only (WP first
+didn't, and the 386's ring 0 writes to a read-only page faulted:
+`paging.S` caught it).
+
+Its time: Intel's i486 clocks at each instruction beside the 386's
+(`CK(386, 486)`, a hit in the cache: most instructions 1-3 clocks, a base
+with an index 1 more, each prefix 1, a taken jump 3, MUL and IMUL the
+386's early out + 4, DIV and IDIV 16-43, the strings' rounds 3-8, I/O,
+interrupts and segment loads by mode; the FPU's own table,
+`fpu486_clocks()`), memory through an 8 KB cache's tags (4 ways of 128
+sets of 16-byte lines, pseudo-LRU, physical addresses, written through,
+no line for a write that misses): a read that misses waits for the bus
+and its first transfer, the other three keep the bus busy (code waits for
+one more); writes through a four-deep buffer, the CPU waiting only when
+it's full; not cached: the ISA bus's video memory (A0000-BFFFF, its 360 ns
+transfers) and everything while CD is set. `pc.c`'s board: a line's fill
+3-2-2-2 bus clocks (~90 ns, then ~60), a write 3, at 25 or 33 MHz (the
+DX2's core clocks twice); the host's `PC_CACHE` changes them. TOPBENCH
+0.40c (as the 386's): the SX-25 scores 109 (the database's 76-98), the
+DX-33 133 (its one desktop DX-33: 130; memory 142 us against 143, video
+135 against 143, the CPU tests slower: addressing 45 against 31, opcodes
+51 against 44, the 3D game 52 against 43), the DX2-66 186 (desktops
+170-190; memory 82 against 82-90, the 3D game 33 against 32-37); the
+386DX-33 73 as before.
+
+Checked (2026-12-19): `i486.S` on the DX2, DX and SX; the 386's test
+programs (`pm`, `pm32`, `paging`, `v86`, `fpu387`, `bus386`) on the 386
+and the 486; SingleStepTests' 386 suite as before (24 of 1,758,699);
+MS-DOS 6.22; Windows 3.1 in 386 Enhanced Mode on the 486 (Program Manager,
+About with 10,690 KB free, a full-screen MS-DOS Prompt with MEM: 1,024 KB
+of EMS), at 640 x 480 and with the Video Seven at 1024 x 768 x 256. On the
+Pi 5 (sdlpc headless, `pi.sh`'s trees): 100% of real time, the
+emulation's thread with TOPBENCH looping in DOS: the DX2-66 63-64% of a
+core (17.8 million instructions a second), the DX-33 38%, the SX-25 30%
+(the 386DX-33 14%, as before); the DX2 under 386 Enhanced Mode with
+TOPBENCH in a DOS box 61%. Not yet: the window by hand, sound.
+
+Windows for Workgroups 3.11 and DOOM (2026-12-19; TOSEC's 2012 IBM PC set
+on the user's Drive, Development/Emulators/PC_XT_AT, the disks unpacked
+into `~/Development/pc-dl/tosec-2026-12-19/`, not in git): WfW 3.11 set up
+unattended (`SETUP /H:MY.SHH` from all 8 disks' files in a folder drive's
+subfolder: the folder drive's root holds 512 entries, its 568 files didn't
+fit) on a copy of `dos622-fresh.hdd` (`wfw311-installed.hdd`, CONFIG.SYS
+and AUTOEXEC.BAT written by hand after: IFSHLP.SYS, C:\WINDOWS on the
+path), runs in 386 Enhanced Mode on the DX2 (About: 19,805 KB free with 15
+MB), its keyboard since the PIC's fix (the lessons); on the Pi 5 100%, the
+emulation's thread 73% of a core at Program Manager (its idle loop traps
+into the VMM). DOOM 1.1 (the registered version's DEICE pieces joined into
+its LHA SFX, unpacked in DOS) runs under DOS/4GW: `doom -timedemo demo1`
+1077 gametics in 1204 realtics on the DX2-66 (31.3 fps), 1719 on the
+DX-33 (21.9), 5990 on the 386DX-33 (6.3); likely fast for the 486s (no
+address generation interlock in the clocks; not measured against a real
+one with this demo). In sdlpc on the Pi 5 the DX2's DOOM demo runs at
+100%, the emulation's thread 75-76% of a core, the window 11-12% at ~60
+pictures a second. The status line's instructions undercount where
+faults are frequent (a run that ends in one doesn't add its count: WfW's
+~800 a frame).
+
+The debugger on the 386 and 486 (esp32emu's `emudbg_arch_x86_32`): EAX to
+ESP, the six segment registers, EIP, EFLAGS, CR0, CR2, CR3 (read only),
+32-bit linear addresses (CS:EIP through the segment's base; the memory
+view through the page tables, `x86_poke8()` too), the disassembly in the
+code segment's size (`x86_disassemble_code()`: the 386's and 486's 0F
+instructions, SIB, 66h and 67h), the interrupts' handlers through the IDT
+in protected mode and V86. Checked against Windows 3.1 (WIN386's ring 0
+code at 0028:80005CC2 with paging, a DOS box in V86).
 
 ## The Video Seven VGA (sdlpc's 386)
 
@@ -576,7 +668,10 @@ headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
   count last: the first lines scroll off), `bus386` (`PC_CPU=386` or
   `386sx`: the first line says which bus it found; FFFFFFF0h and the top
   of 4 GB the BIOS, 16 MB + 600h the bus or 600h again, A20 on the
-  physical address through a page), `v7` (`PC_VIDEO=v7 PC_CPU=386`, a key
+  physical address through a page), `i486` (`PC_CPU=486dx2 PC_FPU=1`, or `486`,
+  `486sx`: EFLAGS' AC and ID, CR0's rules, BSWAP, XADD, CMPXCHG, CPUID or
+  its #UD without ID, INVLPG against the TLB, WP, INVD and WBINVD, #MF
+  with NE (the FPU's: BAD on the SX), the alignment check at ring 3), `v7` (`PC_VIDEO=v7 PC_CPU=386`, a key
   between parts: 6F00h, 6F07h, SR6, SR8Eh, CR1Fh, the latches, VESA 4F00h
   and 4F01h; 640 x 480 x 256 filled bank by bank, split read and write
   banks; VESA 105h through twelve windows with INT 10h's diagonal; 800 x 600
@@ -818,6 +913,22 @@ headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
   typing through the console, both cards' pictures on the panel.
 
 ## Lessons (each one cost a debugging session)
+
+- **An edge-triggered request the line withdraws is gone** (2026-12-19):
+  the 8259A's IRR follows its line after the edge, so a request whose line
+  falls before the INTA leaves nothing. Ours kept every edge latched: WfW
+  3.11's keyboard driver reads the 8042's command byte by polling with IRQ
+  1 masked, and when it unmasked IRQ 1 the latched edge came as a keyboard
+  interrupt with nothing to read; Windows 3.1's driver shrugs that off,
+  WfW 3.11's never unmasked IRQ 1 again and no key reached it. Found by
+  tracing the 8042's traffic and the PIC's mask writes in both Windows
+  side by side. Withdrawn now but for the timer's and the clock's lines
+  (IRQ 0, 8), which the emulation pulses.
+- **15 MB of extended memory reached the ROM's copy** (2026-12-19): the
+  286's reset copy at FF0000h covered the last 64 KB of "640 KB + 15 MB",
+  and HIMEM refused all of it on every AT, found when the 486's default
+  became 15 MB. The 32-bit bus resets at the top of 4 GB (no copy below 16
+  MB); the 24-bit ones report 64 KB less.
 
 - **Memory the page table maps must be 4 KB aligned**: its entries are
   host addresses with flags in the low bits. The VGA's planes from a plain

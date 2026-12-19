@@ -215,8 +215,15 @@ bool pc_windows_holder(const char *holder);
  */
 bool pc_windows_memory(uint32_t *free_kb, uint32_t *total_kb);
 
-/* A processor's name ("8088" ... "80386SX") */
+/* The extended memory the BIOS reports (INT 15h AH=88h, the CMOS), KB: the
+ * setting's, less the 64 KB the 286's and 386SX's ROM copy at the top of 16
+ * MB covers
+ */
+uint32_t pc_ext_kb(void);
+/* A processor's name ("8088" ... "80486DX2") */
 const char *pc_cpu_name(x86_model_t cpu);
+/* A bus cycle's CPU clocks: ns nanoseconds at bus_hz, rounded up, at least `least` */
+int pc_bus_clocks(uint32_t bus_hz, int ns, int least);
 /* Whether OS/2 1.x runs (its kernel's memory arena is there, whether the
  * CPU is in protected mode or in the DOS box's real mode). Any task
  */

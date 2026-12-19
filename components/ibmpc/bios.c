@@ -359,6 +359,13 @@ static void post(x86_t *c)
     bool warm = bda16(0x72) == 0x1234;
     bool at = pc.cfg.board == PC_AT;
 
+    /* A 486 comes out of reset with its cache off (CR0's CD and NW): a 486
+     * BIOS turns it on first
+     */
+    if (X86_IS486(c->model)) {
+        c->cr0 &= ~(X86_CR0_CD | X86_CR0_NW);
+    }
+
     /* The AT's reset from a program (the 8042, a triple fault): the CMOS
      * shutdown byte says whether to go on where it says (40:67), as
      * programs coming back from protected mode ask
@@ -734,14 +741,15 @@ static void int14(x86_t *c)
 
 /* AH=87h: words between two linear addresses (the descriptors at ES:SI +
  * 12h and 1Ah), with the A20 gate open meanwhile, as the AT's BIOS does;
- * the 386DX's take the bases' top bytes too (17h, 1Fh), as 386 BIOSes do
+ * the 386DX's and 486s' take the bases' top bytes too (17h, 1Fh), as 386
+ * BIOSes do
  */
 static void block_move(x86_t *c)
 {
     uint32_t gdt = c->seg[X86_ES].base + X86_REG16(c, X86_SI);
     uint32_t src = x86_read16(c, gdt + 0x12) | (uint32_t)x86_read8(c, gdt + 0x14) << 16;
     uint32_t dst = x86_read16(c, gdt + 0x1A) | (uint32_t)x86_read8(c, gdt + 0x1C) << 16;
-    bool dx = c->model == X86_80386;
+    bool dx = X86_BUS32(c->model);
     if (dx) {
         src |= (uint32_t)x86_read8(c, gdt + 0x17) << 24;
         dst |= (uint32_t)x86_read8(c, gdt + 0x1F) << 24;
@@ -845,7 +853,7 @@ static void int15(x86_t *c)
         block_move(c);
         break;
     case 0x88:                      /* extended memory, KB */
-        X86_REG16(c, X86_AX) = (uint16_t)(pc.cfg.ext_kb > 0xFFFF ? 0xFFFF : pc.cfg.ext_kb);
+        X86_REG16(c, X86_AX) = (uint16_t)pc_ext_kb();
         bios_return_cf(c, false);
         break;
     case 0xC0:                      /* the configuration table */
