@@ -245,7 +245,9 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    benchmark (demo3) 27.2 fps on the DX2-66, real ones 24.7-34.6 with VLB
    video: the clocks stand. The status line's instruction count across
    faults fixed the same day (`run_n`).
-   Left: the debugger stepping 32-bit code from VS Code (its protocol
-   checked by a script), the FPU's alignment checks, the 486's PCD and PWT
-   page bits (every page cached), VME and CR4 (the later 486s'), a jump
+   Done 2026-12-20: added 486 FPU memory operand alignment checks (`#AC` in
+   `esc_fpu()`), `PTE_PCD` (page-cache disable) tracking in `tlb_t` /
+   `rd_slow()` / `read_uncached()`, and verified live 80486DX2 32-bit
+   `emudbg` pause/regs/step against `sdlpc`.
+   Left: interactive VS Code stepping, VME and CR4 (the later 486s'), a jump
    into a line's end. Small to medium.
