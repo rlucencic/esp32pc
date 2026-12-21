@@ -735,13 +735,43 @@ the program ends: a machine started without an image has no drive. The host's
 - **Not done**: audio tracks (CUE/BIN), DMA, a slave on the channel, the
   boards (no IDE CD-ROM on a 286; the PSRAM would hold no image anyway).
 
-Windows 95's C: stays in MS-DOS compatibility mode, RTM's and OSR 2.5's alike (IOS.LOG: "Unit number
-02 going through real mode drivers"; Device Manager: the primary IDE
-controller Code 10). Its ESDI_506 probes the primary channel (the 55h/AAh
-register test, IDENTIFY of the master and of the slave) and then sends no
-more commands, the same with a slave disk attached. `hdc.c` started a second
-IDENTIFY after the first one's data had been read (another interrupt and
-DRQ); fixed (2026-12-21), but the controller is still refused: not found yet.
+## Windows 95's own disk driver (2026-12-21)
+
+Windows 95 (RTM and OSR 2.5) ran C: in MS-DOS compatibility mode: IOS.LOG
+"Unit number 02 going through real mode drivers", Device Manager's primary
+IDE controller Code 10, System Properties' Performance "Some drives are
+using MS-DOS compatibility mode" and compatibility-mode paging. Three faults,
+found by tracing ESDI_506.PDR (a copy of `host_main.c` with a hook printing
+32-bit instructions from a given linear address, e.g. its IN of 1F5h at
+C0FFE43Ch, and disassembling its code from memory; ESDI_506 loads at
+C0FFxxxx, the same every boot):
+- `hdc.c`'s IDENTIFY started itself again after its data was read (another
+  interrupt and DRQ).
+- **CMOS said no hard disk.** `pc_init()` resets (and so fills the CMOS)
+  before the images are inserted, so register 12h read 0 at every cold start
+  on the host, sdlpc and the boards (POST builds INT 41h's tables later, so
+  DOS never noticed). ESDI_506 asks the CMOS whether a unit is a BIOS disk;
+  with 0 it probed the master as a non-BIOS device, which keeps only ATAPI
+  ones (or drives its table flags 0800h), freed it, and gave the controller
+  back with no drives: Code 10. The POST sets 12h, 19h and 1Ah again now
+  (`rtc_hard_disks()` from `bios_disk_init()`).
+- **The BIOS never touched the controller.** IOS then reads a sector through
+  the BIOS in V86 mode while ESDI_506 traps 1F0h-1F7h, and keeps the BIOS's
+  drive in real mode unless the BIOS writes a task file register ("ESDI trap
+  handler not called"; its handler marks the controller on a byte OUT to
+  1F0h-1F8h and keeps the values). The AT's INT 13h stub writes 1F2h-1F6h
+  from AL, CX and DX for hard disk requests (8088 code), as a real BIOS does
+  before its command; it writes no command, and the service reads the image
+  as before.
+
+Now IOS.LOG is gone (Windows deletes it when every drive is in protected
+mode), Performance says "File System: 32-bit, Virtual Memory: 32-bit, Your
+system is configured for optimal performance", and ESDI_506 reads and writes
+through `hdc.c` (READ, WRITE, INITIALIZE DRIVE PARAMETERS). Checked: 242
+files (15.9 MB) of C:\WINDOWS\SYSTEM copied in a DOS box, Windows shut down,
+every copy identical on the host (mtools) and `fsck_msdos` clean; `hdc` on
+the 286 and 486, OS/2 1.1 to Presentation Manager, sdlpc's PC smoke tests
+(DOS, Windows 3.0-WfW 3.11, Windows 95 RTM with the CD and OSR 2.5).
 
 ## Testing
 
@@ -1031,6 +1061,13 @@ DRQ); fixed (2026-12-21), but the controller is still refused: not found yet.
 
 ## Lessons (each one cost a debugging session)
 
+- **A BIOS that reads images in C still has to look like it drives the
+  controller** (2026-12-21): Windows 95 checks a disk's CMOS type and, by
+  trapping the IDE ports during a BIOS read, that the BIOS uses that
+  controller; ours did neither (the CMOS filled before the disks went in, the
+  service never touching a port), and every Windows 95 install ran C: in
+  MS-DOS compatibility mode. Tracing the driver found both in an afternoon
+  where guessing at IDENTIFY's words had found nothing.
 - **An edge-triggered request the line withdraws is gone** (2026-12-19):
   the 8259A's IRR follows its line after the edge, so a request whose line
   falls before the INTA leaves nothing. Ours kept every edge latched: WfW

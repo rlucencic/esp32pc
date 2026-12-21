@@ -262,9 +262,10 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    sdlemu's `pc-win95-cd` smoke test). `hdc.c`'s IDENTIFY no longer starts
    itself again after its data was read.
    Left:
-   - Windows 95's C: in MS-DOS compatibility mode, RTM's and OSR 2.5's:
-     ESDI_506 refuses the primary controller (Code 10) after identifying
-     its drives (CLAUDE.md, "The CD-ROM"). Compatibility-mode paging with it.
+   - Done 2026-12-21: Windows 95's C: in protected mode (32-bit file system
+     and paging, RTM's and OSR 2.5's): the CMOS's hard disk types set at
+     POST, the AT's INT 13h writing the task file (CLAUDE.md, "Windows 95's
+     own disk driver").
    - Done 2026-12-21: Windows 95 OSR 2.5 (4.00.950 C, Internet Explorer
      4.72) set up from archive.org's Win95AllinOneIso `Win95OSR25.iso`
      through the CD-ROM (`WIN95OSR25.hdd`, sdlemu's `pc-win95-osr25`).
