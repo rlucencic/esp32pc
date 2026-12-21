@@ -516,6 +516,17 @@ until 2026-12-19 the ROM's copy at FF0000h, which also hid the last 64 KB
 of 15 MB of extended memory: HIMEM refused it, "unreliable XMS memory at
 00FF0004h"); the SX's 24 bits. INT 15h AH=87h takes the DX's bases' top
 bytes. `bus386.S` checks both.
+Memory past 16 MB (2026-12-21, for Windows 98): the 386DX's and 486s'
+extended memory may go on (sdlpc's 486 and 386DX offer 31 and 63 MB),
+the CPU's page table as long as it needs (`PC_PAGES_FOR()`, the core's
+`x86_set_memory_pages()`; the 286's and 386SX's stay 15 MB). The BIOS
+reports it through INT 15h AH=88h and CMOS 17h/30h (16-bit KB: 63 MB at
+most), AX=E801h (KB to 16 MB, 64 KB blocks above) and E820h (the map:
+conventional memory, the ROM at F0000h, the extended memory, the reset's
+copy at the top of 4 GB). MS-DOS 6.22's MEM: 64,512 KB of XMS, HIMEM's
+test passed; Windows 95: "64.0MB RAM". `bus386.S` tells memory at 16 MB +
+600h (it reads back what was written there) from the open bus and the
+SX's alias.
 
 Its speed in sdlpc on the Pi 5 (2026-12-04, headless, the DX-33 with the
 Video Seven, `pi.sh`'s trees): 100% everywhere tried, the emulation's

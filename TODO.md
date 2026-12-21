@@ -272,4 +272,7 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    - Done 2026-12-21: an NE2000 (300h, IRQ 3) on usernet, sdlpc's Network
      row (CLAUDE.md, "The NE2000"): DOS's packet driver and mTCP, Windows
      95's TCP/IP by DHCP and Internet Explorer 4.
-   - 32-64 MB of memory; audio CDs (CUE/BIN); the NE2000 on the boards.
+   - Done 2026-12-21: 31 and 63 MB of extended memory on the 386DX and 486
+     (CLAUDE.md, "The 386": memory past 16 MB; INT 15h E801h and E820h).
+   - Windows 98 SE on the 486 with 64 MB (its CD and key: the user's).
+   - Audio CDs (CUE/BIN); the NE2000 on the boards.
