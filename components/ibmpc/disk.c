@@ -506,7 +506,9 @@ bool pc_hd_create(const char *path, uint32_t bytes)
     fs_t fs = { .hidden = 63, .root_entries = 512, .media = 0xF8, .spt = 63, .heads = 16, .drive = 0x80 };
     fs.sectors = total - 63;
     fs.fat16 = fs.sectors > 32768;      /* above 16 MB */
-    fs.per_cluster = !fs.fat16 ? 8 : fs.sectors <= 131072 ? 4 : 8;
+    /* FORMAT's clusters: FAT16's 2 KB to 128 MB, 4 KB to 256, 8 KB to 512
+     * (FAT16 holds at most 65,524 of them) */
+    fs.per_cluster = !fs.fat16 ? 8 : fs.sectors <= 262144 ? 4 : fs.sectors <= 524288 ? 8 : 16;
     uint16_t fat = fat_sectors(&fs);
 
     static uint8_t mbr[512], boot[512], fat0[512];
