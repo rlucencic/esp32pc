@@ -819,6 +819,25 @@ every copy identical on the host (mtools) and `fsck_msdos` clean; `hdc` on
 the 286 and 486, OS/2 1.1 to Presentation Manager, sdlpc's PC smoke tests
 (DOS, Windows 3.0-WfW 3.11, Windows 95 RTM with the CD and OSR 2.5).
 
+## Windows 98 SE (sdlpc's 486, 2026-12-21)
+
+Set up from archive.org's `windows-98-se_202109` ISO (MD5 7c32b76e...; in
+`~/Development/pc-dl/win98se-2026-12-21/`, not in git) on the DX2-66 with
+63 MB and the Video Seven: a blank 504 MB disk with MS-DOS 6.22, UDVD2 and
+SHSUCDX, then `D:\WIN98\SETUP /NM` (Setup says the DX2-66 is under its 66
+MHz; `/NM` skips that check, its timing loop not looked into yet). Three
+things stood in the way: the PIC's alias at 22h/23h (Setup took no key),
+FAT16 above 256 MB (`pc_hd_create()` kept 4 KB clusters there, too many
+for FAT16; now MS-DOS FORMAT's: 2 KB to 128 MB, 4 KB to 256, 8 KB to 512;
+`fsck_msdos` clean at 32, 64, 128, 256 and 504 MB), and the vector table
+POST left behind (every restart hung; both in the lessons). Running: the
+desktop at 1024 x 768 x 256 (Display Properties finds "Video Seven
+VRAM/VRAM II/1024i"), the NE2000 as "Novell 2000 Adapter" (winipcfg:
+192.0.2.15 by DHCP, gateway 192.0.2.2; PING of the gateway 4 of 4 in a DOS
+box), Start-menu Restart and Shut Down ("It's now safe to turn off your
+computer"). `WIN98.hdd` in `~/sdlemu/pc` (Network on). Not yet: a smoke
+test, Internet Explorer against a page, sound.
+
 ## Testing
 
 - **Host build**: `make -C components/ibmpc/host`, then `build/pc_host
@@ -1107,6 +1126,30 @@ the 286 and 486, OS/2 1.1 to Presentation Manager, sdlpc's PC smoke tests
 
 ## Lessons (each one cost a debugging session)
 
+- **POST must rebuild the whole vector table** (2026-12-21): it set only
+  the vectors it serves (00-1Fh, 40h, 41h, 46h, 4Bh, 68h, 70h-77h), and a
+  restart through the 8042 keeps the RAM, so every other vector still held
+  what the last system had put there. After Windows 98's Restart, a program
+  early in the next boot found INT 5Ch (NetBIOS) nonzero (`MOV AX,ES / OR
+  AX,BX / JZ`) and called it: 08E9:000C, by then VMM32's loader's zeros and
+  then FF bytes, #UD into the dummy IRET for ever, behind the logo. Every
+  Start-menu restart hung, with or without the NE2000 (which first looked
+  guilty: the hang was first seen with it on). A cold start finds zeros and
+  skips it. POST zeroes the 256 vectors before setting its own now (the
+  shutdown codes' returns, which keep the table, come first). Found with a
+  ring of the last 200,000 instructions in a scratch sdlpc build
+  (`X86_HOST_HOOK` and a `x86_host_hook()` added to the target), dumped at
+  the first execution of the bad address after the second reset.
+- **Ports 22h and 23h aren't the PIC's on a 386 or 486** (2026-12-21):
+  the motherboard decoded 32-port blocks, as the IBM AT does, so 22h/23h
+  were the master 8259's alias. Windows 98's Setup probes a Cyrix CPU's
+  configuration registers there (index C0h-C3h, FEh, FFh to 22h, data at
+  23h): FEh was an ICW1, the next byte an ICW2 of 04h, and the master's
+  IRQs became vectors 0-7, the keyboard's the debug exception (IRQ 1 in
+  service for ever, no key reached Setup). Found by logging the 8259's
+  writes after the PIC's ISR showed IRQ 1 stuck. The 386's and 486's
+  boards leave 22h/23h unconnected now (reads FFh); the 286's AT keeps the
+  alias.
 - **A BIOS that reads images in C still has to look like it drives the
   controller** (2026-12-21): Windows 95 checks a disk's CMOS type and, by
   trapping the IDE ports during a BIOS read, that the BIOS uses that

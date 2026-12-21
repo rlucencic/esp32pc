@@ -453,7 +453,14 @@ static void post(x86_t *c)
         }
     }
 
-    /* The interrupt vectors */
+    /* The interrupt vectors: all 256 as a cold start finds them (0), then
+     * the BIOS's own. A restart through the 8042 keeps the RAM, and a
+     * vector the last system left looks like a handler to the next one:
+     * after Windows 98's Restart its INT 5Ch (NetBIOS) still pointed into
+     * memory that VMM32's loader had taken, a program checking the vector
+     * for nonzero called it, and the boot hung behind the logo.
+     */
+    memset(pc.ram, 0, 0x400);
     for (int i = 0; i < 0x20; i++) {
         set_vector(i, 0xF000, A_IRET);
     }
