@@ -857,6 +857,53 @@ static void enter_protected(x86_t *c)
     R_AH(c) = 0;
 }
 
+/* INT 15h AX=E801h and E820h, as Windows 98's and later HIMEMs ask for
+ * memory past 64 MB's reach (88h's): E801h the KB from 1 MB to 16 MB and
+ * the 64 KB blocks above; E820h the map, a 20-byte entry a call (EBX the
+ * next, 0 after the last): conventional memory, the BIOS's ROM, the
+ * extended memory, the 32-bit bus's reset copy at the top of 4 GB */
+static bool memory_e8(x86_t *c)
+{
+    uint32_t ext = pc_ext_kb();
+    if (pc.cfg.ext_kb > 0xFFFF && X86_BUS32(pc.cfg.cpu)) {
+        ext = pc.cfg.ext_kb;
+    }
+    if (R_AL(c) == 0x01) {
+        uint32_t low = ext < 15360 ? ext : 15360, high = ext > 15360 ? (ext - 15360) / 64 : 0;
+        X86_REG16(c, X86_AX) = X86_REG16(c, X86_CX) = (uint16_t)low;
+        X86_REG16(c, X86_BX) = X86_REG16(c, X86_DX) = (uint16_t)high;
+        return true;
+    }
+    if (c->r.d[X86_DX] != 0x534D4150u || (c->r.d[X86_CX] & 0xFFFF) < 20) {   /* 'SMAP' */
+        return false;
+    }
+    const struct { uint32_t base, size, type; } map[] = {
+        { 0, (uint32_t)pc.cfg.conv_kb * 1024u, 1 },
+        { 0xF0000, 0x10000, 2 },
+        { 0x100000, ext * 1024u, 1 },
+        { 0xFFFF0000u, 0x10000, 2 },
+    };
+    int n = X86_BUS32(pc.cfg.cpu) ? 4 : 3;
+    uint32_t i = c->r.d[X86_BX];
+    if (i >= (uint32_t)n) {
+        return false;
+    }
+    uint32_t at = c->seg[X86_ES].base + X86_REG16(c, X86_DI);
+    uint8_t e[20] = { 0 };
+    for (int k = 0; k < 4; k++) {
+        e[k] = (uint8_t)(map[i].base >> (8 * k));
+        e[8 + k] = (uint8_t)(map[i].size >> (8 * k));
+        e[16 + k] = (uint8_t)(map[i].type >> (8 * k));
+    }
+    for (int k = 0; k < 20; k++) {
+        x86_write8(c, at + (uint32_t)k, e[k]);
+    }
+    c->r.d[X86_AX] = 0x534D4150u;
+    c->r.d[X86_CX] = (c->r.d[X86_CX] & 0xFFFF0000u) | 20;
+    c->r.d[X86_BX] = i + 1 < (uint32_t)n ? i + 1 : 0;
+    return true;
+}
+
 static void int15(x86_t *c)
 {
     uint8_t ah = R_AH(c);
@@ -899,6 +946,14 @@ static void int15(x86_t *c)
     case 0x88:                      /* extended memory, KB */
         X86_REG16(c, X86_AX) = (uint16_t)pc_ext_kb();
         bios_return_cf(c, false);
+        break;
+    case 0xE8:                      /* the 386's and 486s' memory past 16 MB */
+        if (pc.cfg.cpu >= X86_80386 && (R_AL(c) == 0x01 || R_AL(c) == 0x20) && memory_e8(c)) {
+            bios_return_cf(c, false);
+        } else {
+            R_AH(c) = 0x86;
+            bios_return_cf(c, true);
+        }
         break;
     case 0xC0:                      /* the configuration table */
         x86_load_seg(c, X86_ES, 0xF000);
