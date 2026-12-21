@@ -90,7 +90,11 @@ static uint8_t io_in(void *ctx, uint16_t port)
         bool at = pc.cfg.board == PC_AT;
         switch (port & 0xE0) {
         case 0x00: return dma_read(port & 0x0F);
-        case 0x20: return pic_read(0, port & 1);
+        case 0x20:
+            if ((port & 0x1E) == 0x02 && pc.cfg.cpu >= X86_80386) {
+                return 0xFF;            /* 22h/23h: the chipset's (Cyrix's index and data), see io_out() */
+            }
+            return pic_read(0, port & 1);
         case 0x40: return pit_read(port & 3);
         case 0x60:
             if (!at) {
@@ -147,7 +151,18 @@ static void io_out(void *ctx, uint16_t port, uint8_t v)
         bool at = pc.cfg.board == PC_AT;
         switch (port & 0xE0) {
         case 0x00: dma_write(port & 0x0F, v); break;
-        case 0x20: pic_write(0, port & 1, v); break;
+        case 0x20:
+            /* The 386's and 486's boards leave 22h/23h to the chipset's
+             * index and data (and a Cyrix CPU's configuration registers):
+             * Windows 98's Setup probes Cyrix's CCRs and DIRs there, and on
+             * the PIC's alias its FEh was an ICW1, the next byte ICW2: the
+             * master's IRQs became vectors 0-7, the keyboard's the debug
+             * exception. The IBM AT's 286 decodes the block whole. */
+            if ((port & 0x1E) == 0x02 && pc.cfg.cpu >= X86_80386) {
+                break;
+            }
+            pic_write(0, port & 1, v);
+            break;
         case 0x40: pit_write(port & 3, v); break;
         case 0x60:
             if (!at) {
