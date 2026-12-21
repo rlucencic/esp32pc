@@ -225,8 +225,44 @@ void bios_init(void)
     entry(A_INT11, int11, sizeof(int11));
     static const uint8_t int12[] = { TRAP(0x12), 0xCF };
     entry(A_INT12, int12, sizeof(int12));
+    /* The AT's: a hard disk's request first writes the task file (1F2h-1F6h:
+     * count, sector, cylinder, drive and head from AL, CX and DX) by OUT, as
+     * a real BIOS does before its command; the service then reads the image
+     * (no command is written: the controller stays idle). Windows 95's IOS
+     * checks that the BIOS drives that controller: it sends a read through
+     * the BIOS in V86 mode while ESDI_506 traps 1F0h-1F7h, and without a
+     * register written ("ESDI trap handler not called", IOS.LOG) it left C:
+     * to the BIOS, in MS-DOS compatibility mode. 8088 code (the XT has none
+     * of this, but the stub stays plain). */
+    static const uint8_t int13_at[] = {
+        0xFB,                               /* STI */
+        0x80, 0xFA, 0x80,                   /* CMP DL, 80h */
+        0x72, 0x2F,                         /* JB the trap */
+        0x50, 0x52,                         /* PUSH AX, PUSH DX */
+        0xBA, 0xF2, 0x01,                   /* MOV DX, 1F2h */
+        0xEE,                               /* OUT DX, AL: the count */
+        0x88, 0xC8, 0x24, 0x3F,             /* MOV AL, CL; AND AL, 3Fh */
+        0x42, 0xEE,                         /* INC DX; OUT DX, AL: the sector */
+        0x88, 0xE8,                         /* MOV AL, CH */
+        0x42, 0xEE,                         /* INC DX; OUT DX, AL: the cylinder's low byte */
+        0x88, 0xC8, 0xD0, 0xC0, 0xD0, 0xC0, /* MOV AL, CL; ROL AL, 1; ROL AL, 1 */
+        0x24, 0x03,                         /* AND AL, 3: CL's top two bits */
+        0x42, 0xEE,                         /* INC DX; OUT DX, AL: its high byte */
+        0x5A, 0x52,                         /* POP DX; PUSH DX: DL and DH again */
+        0x88, 0xF0, 0x24, 0x0F, 0x0C, 0xA0, /* MOV AL, DH; AND AL, 0Fh; OR AL, 0A0h */
+        0xF6, 0xC2, 0x01,                   /* TEST DL, 1 */
+        0x74, 0x02, 0x0C, 0x10,             /* JZ +2; OR AL, 10h: the second drive */
+        0xBA, 0xF6, 0x01,                   /* MOV DX, 1F6h */
+        0xEE,                               /* OUT DX, AL: drive and head */
+        0x5A, 0x58,                         /* POP DX, POP AX */
+        TRAP(0x13), 0xCF,                   /* the service, IRET */
+    };
     static const uint8_t int13[] = { 0xFB, TRAP(0x13), 0xCF };
-    entry(A_INT13, int13, sizeof(int13));
+    if (pc.cfg.board == PC_AT) {
+        entry(A_INT13, int13_at, sizeof(int13_at));
+    } else {
+        entry(A_INT13, int13, sizeof(int13));
+    }
     static const uint8_t int14[] = { 0xFB, TRAP(0x14), 0xCF };
     entry(A_INT14, int14, sizeof(int14));
     /* INT 15h: AH=86h's wait goes round again while CF is set */
