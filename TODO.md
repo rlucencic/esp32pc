@@ -274,5 +274,21 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      95's TCP/IP by DHCP and Internet Explorer 4.
    - Done 2026-12-21: 31 and 63 MB of extended memory on the 386DX and 486
      (CLAUDE.md, "The 386": memory past 16 MB; INT 15h E801h and E820h).
-   - Windows 98 SE on the 486 with 64 MB (its CD and key: the user's).
+   - Done 2026-12-21: Windows 98 SE on the 486 with 64 MB (its CD and key:
+     the user's; CLAUDE.md, "Windows 98 SE"): Setup with `/NM` (its 66 MHz
+     check measures the DX2-66 slower: not looked into), the NE2000 with
+     DHCP and ping, restart and shutdown (POST's vector table, the lessons).
    - Audio CDs (CUE/BIN); the NE2000 on the boards.
+8. **Windows NT 4.0 on the 486 (sdlpc's; none on the boards).** The user's
+   request (2026-12-21): try Windows NT 4.0 from archive.org's
+   https://archive.org/details/win-nt-4-en-sp-6.-nt-4-alive (English, Service
+   Pack 6), on the DX2-66 with 31-63 MB, the Video Seven, the CD-ROM and the
+   NE2000. NT asks more of the machine than Windows 9x: after NTDETECT (the
+   BIOS's INT 15h E820h/E801h, INT 13h, the equipment) its own drivers run
+   everything, ATAPI.SYS (the hard disk and the CD on both channels:
+   `hdc.c`'s and `atapi.c`'s registers, IRQ 14/15, no BIOS), the HAL's
+   PIC, PIT and RTC, the NE2000 through its own NDIS driver; the CPU in
+   ring 0/3 protected mode with paging only (no V86 but for its NTVDM).
+   Ways in: `WINNT /B` from MS-DOS with the CD drivers (no boot floppies),
+   or the CD's boot floppies if it has images. Note what it trips on and
+   fix that in the machine, as with Windows 95 and 98.
