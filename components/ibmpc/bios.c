@@ -447,6 +447,9 @@ static void post(x86_t *c)
         /* Windows 95 calls INT 68h (AH=4Fh) before entering protected
          * mode. With no handler installed it would execute the IVT at 0:0. */
         if (c->model >= X86_80386) {
+            /* UDVD2 probes Virtual DMA Services even without a VDS provider.
+             * Leave its descriptor unchanged so it uses the real-mode buffer. */
+            set_vector(0x4B, 0xF000, A_IRET);
             set_vector(0x68, 0xF000, A_IRET);
         }
         set_vector(0x70, 0xF000, s_at_int70);

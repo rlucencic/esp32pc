@@ -208,6 +208,17 @@ bool uart_out(uint16_t port, uint8_t v);
 uint64_t uart_next_event(void);
 void uart_event(uint64_t now);
 void uart_frame(void);
+/* The ATAPI CD-ROM, the secondary IDE channel's master (170h-177h, 376h,
+ * IRQ 15; atapi.c, off the boards) */
+#ifndef ESP_PLATFORM
+void atapi_reset(void);
+bool atapi_in(uint16_t port, uint8_t *v);
+bool atapi_out(uint16_t port, uint8_t v);
+uint16_t atapi_read_word(void);
+void atapi_write_word(uint16_t v);
+uint64_t atapi_next_event(void);
+void atapi_event(uint64_t now);
+#endif
 /* The AT's hard disk controller (1F0h-1F7h, 3F6h, IRQ 14) */
 void hdc_reset(void);
 bool hdc_in(uint16_t port, uint8_t *v);

@@ -21,6 +21,15 @@ typedef enum { PC_CGA, PC_HERCULES, PC_EGA, PC_VGA } pc_video_t;
 #define PC_FLOPPIES         2
 #define PC_HARD_DISKS       2
 
+#ifndef ESP_PLATFORM
+/* Optional ATAPI secondary master. Block size is 2048 bytes. */
+bool pc_cd_insert(const char *path);
+void pc_cd_eject(void);
+const char *pc_cd_path(void);
+uint32_t pc_cd_blocks(void);
+uint32_t pc_cd_reads(void);
+#endif
+
 /* The CPU's page table: the XT's 1 MB, the AT's 16 MB */
 #define PC_PAGES(board)     ((board) == PC_AT ? X86_PAGES : 256u)
 

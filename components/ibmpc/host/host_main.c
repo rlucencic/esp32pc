@@ -7,6 +7,8 @@
  * Environment:
  *   PC_FLOPPY_A, PC_FLOPPY_B, PC_HD, PC_HD2   disk images (A:, B:, C:, D:; a hard
  *                                  disk can be a folder, read only)
+ *   PC_CD=<file.iso>               an ATAPI CD-ROM with that data CD (the secondary IDE
+ *                                  channel's master, IRQ 15; the AT)
  *   PC_DUMP_HD=<file>              write C:'s sectors to the file and stop (a folder's)
  *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end,
  *                                  the 286's descriptor tables' registers in <file>.cpu
@@ -19,8 +21,8 @@
  *   PC_TYPE="<frame>:<text>;..."   type text from that frame (\n Enter)
  *   PC_SHOTS="<frame>,..."         a PPM at each of those frames (<out>-<frame>.ppm)
  *   PC_MOUSE="<frame>:<dx>,<dy>,<buttons>;..."   the COM1 mouse at those frames
- *   PC_INSERT="<frame>:<drive>:<image>;..."   a disk into drive 0-3 (A: B: C: D:) at
- *                                  that frame (no image: eject)
+ *   PC_INSERT="<frame>:<drive>:<image>;..."   a disk into drive 0-3 (A: B: C: D:; 4 the
+ *                                  CD-ROM, an .iso) at that frame (no image: eject)
  *   PC_KEYS="<frame>:<hex>[:<frames>];..."  a key (scan code set 1, E0xx extended)
  *                                  pressed at that frame, held 2 frames (or as given)
  *   PC_NEW_HD=<path>:<MB>          make a blank hard disk (cylinders of 16 x 63 sectors)
@@ -237,6 +239,10 @@ int main(int argc, char **argv)
     if ((e = getenv("PC_HD2")) && !pc_hd_insert(1, e)) {
         fprintf(stderr, "%s: not a hard disk image\n", e);
     }
+    if ((e = getenv("PC_CD")) && !pc_cd_insert(e)) {
+        fprintf(stderr, "%s: invalid CD image\n", e);
+        return 1;
+    }
     if ((e = getenv("PC_DUMP_HD"))) {
         FILE *f = fopen(e, "wb");
         uint8_t s[64 * 512];
@@ -341,8 +347,13 @@ int main(int argc, char **argv)
                     memcpy(path, q + 1, n);
                     path[n] = 0;
                 }
-                bool ok = !path[0] ? (drive < PC_FLOPPIES ? (pc_floppy_eject(drive), true) : (pc_hd_eject(drive - PC_FLOPPIES), true))
-                        : drive < PC_FLOPPIES ? pc_floppy_insert(drive, path) : pc_hd_insert(drive - PC_FLOPPIES, path);
+                bool ok;
+                if (drive == PC_FLOPPIES + PC_HARD_DISKS) {             /* the CD-ROM */
+                    ok = path[0] ? pc_cd_insert(path) : (pc_cd_eject(), true);
+                } else {
+                    ok = !path[0] ? (drive < PC_FLOPPIES ? (pc_floppy_eject(drive), true) : (pc_hd_eject(drive - PC_FLOPPIES), true))
+                       : drive < PC_FLOPPIES ? pc_floppy_insert(drive, path) : pc_hd_insert(drive - PC_FLOPPIES, path);
+                }
                 if (!ok) {
                     fprintf(stderr, "frame %ld: can't insert %s\n", s_frame, path);
                 }

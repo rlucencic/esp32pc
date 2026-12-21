@@ -108,6 +108,11 @@ static uint8_t io_in(void *ctx, uint16_t port)
             return 0xFF;
         }
     }
+#ifndef ESP_PLATFORM
+    if (pc.cfg.board == PC_AT && atapi_in(port, &v)) {
+        return v;
+    }
+#endif
     if (hdc_in(port, &v) || fdc_in(port, &v) || uart_in(port, &v) || lpt_in(port, &v) || sound_in(port, &v) ||
         video_in(port, &v)) {
         return v;
@@ -118,6 +123,11 @@ static uint8_t io_in(void *ctx, uint16_t port)
 /* Words: the hard disk's data port takes them whole, the rest as two bytes */
 static uint16_t io_inw(void *ctx, uint16_t port)
 {
+#ifndef ESP_PLATFORM
+    if ((port & 0x3FF) == 0x170 && pc.cfg.board == PC_AT) {
+        return atapi_read_word();
+    }
+#endif
     if ((port & 0x3FF) == 0x1F0 && pc.cfg.board == PC_AT) {
         return hdc_read_data();
     }
@@ -164,6 +174,11 @@ static void io_out(void *ctx, uint16_t port, uint8_t v)
         }
         return;
     }
+#ifndef ESP_PLATFORM
+    if (pc.cfg.board == PC_AT && atapi_out(port, v)) {
+        return;
+    }
+#endif
     if (!hdc_out(port, v) && !fdc_out(port, v) && !uart_out(port, v) && !lpt_out(port, v) && !sound_out(port, v)) {
         video_out(port, v);
     }
@@ -171,6 +186,12 @@ static void io_out(void *ctx, uint16_t port, uint8_t v)
 
 static void io_outw(void *ctx, uint16_t port, uint16_t v)
 {
+#ifndef ESP_PLATFORM
+    if ((port & 0x3FF) == 0x170 && pc.cfg.board == PC_AT) {
+        atapi_write_word(v);
+        return;
+    }
+#endif
     if ((port & 0x3FF) == 0x1F0 && pc.cfg.board == PC_AT) {
         hdc_write_data(v);
         return;
@@ -364,6 +385,9 @@ void pc_reset(void)
     map_memory();
     dma_reset();
     fdc_reset();
+#ifndef ESP_PLATFORM
+    atapi_reset();
+#endif
     hdc_reset();
     uart_reset();
     lpt_reset();
@@ -413,6 +437,9 @@ void pc_run_frame(void)
         if (at) {
             kbc_event(now);
             rtc_event(now);
+#ifndef ESP_PLATFORM
+            atapi_event(now);
+#endif
             hdc_event(now);
         } else {
             kbd_event(now);
@@ -437,6 +464,12 @@ void pc_run_frame(void)
         if (t < until) {
             until = t;
         }
+#ifndef ESP_PLATFORM
+        t = at ? atapi_next_event() : NEVER;
+        if (t < until) {
+            until = t;
+        }
+#endif
         t = at ? hdc_next_event() : NEVER;
         if (t < until) {
             until = t;
