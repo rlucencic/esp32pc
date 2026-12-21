@@ -59,6 +59,7 @@ shared with the other projects: after another one, a full `flash`.
 | `dma.c`, `fdc.c` | The 8237s (the AT's second, page registers, the XT's refresh counting on channel 0) and the 765 through `../esp32emu/components/upd765` (DMA, IRQ 6, four units) |
 | `hdc.c` | The AT's hard disk controller: the WD1003's task file as IDE drives answer it (1F0h-1F7h, 3F6h, IRQ 14; CHS and LBA, multiple, identify) |
 | `atapi.c` | Off the boards: an ATAPI CD-ROM, the secondary IDE channel's master (170h-177h, 376h, IRQ 15), an ISO image's 2048-byte blocks through PIO packets |
+| `ne2000.c` | Off the boards: an NE2000 (a DP8390 with 16 KB, I/O 300h-31Fh, IRQ 3), its frames through `pc_config_t.net_send` and `pc_net_receive()` (sdlpc's and the host's usernet) |
 | `uart.c` | COM1 (an 8250 at 3F8h, IRQ 4) and a Microsoft mouse on it (`pc_mouse()`) |
 | `lpt.c` | LPT1 (378h-37Ah, the printer adapter's registers) when `pc_config_t.printer` takes the bytes |
 | `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
@@ -734,6 +735,40 @@ the program ends: a machine started without an image has no drive. The host's
   IE 4.0 4.72.2106.8. `WIN95OSR25.hdd` in `~/sdlemu/pc`.
 - **Not done**: audio tracks (CUE/BIN), DMA, a slave on the channel, the
   boards (no IDE CD-ROM on a 286; the PSRAM would hold no image anyway).
+
+## The NE2000 (sdlpc's, 2026-12-21)
+
+`ne2000.c`, off the boards as the CD-ROM: a 16-bit NE2000, the DP8390 with
+16 KB of buffer at 4000h-7FFFh, at I/O 300h-31Fh and IRQ 3 (the AT, 386
+and 486; present while `pc_config_t.net_send` is set). 300h-30Fh the
+DP8390's registers in its three pages, 310h-317h the data port (remote
+DMA; the address PROM at 0000h-001Fh with each byte twice and "WW" at 1Ch,
+as NE2000s have it), 318h-31Fh the reset port. Transmits and remote DMA
+finish at once (ISR's PTX, RDC); frames come into the ring between PSTART
+and PSTOP behind the 4-byte header (status, next page, length; padded to
+60 bytes), filtered by the station address, broadcast, the multicast hash
+(the CRC's top 6 bits into MAR) and promiscuous mode; a full ring keeps
+the frame on the host's side (`pc_net_receive()` 0) instead of OVW;
+internal loopback (TCR) brings a frame back. In word mode (DCR's WTS)
+every access to the data port is a 16-bit transfer, a byte IN its low
+byte: Crynwr's packet driver reads the PROM so, a byte from every other
+address (its MAC came out doubled before). The station address
+02:00:4E:45:00:01 (locally administered).
+
+The host's `PC_NET=1` and sdlpc's Network row put it on esp32emu's usernet:
+192.0.2.0/24, the gateway .2 this computer, DNS .3, the PC .15 by DHCP
+(usernet's own since the same day). Checked (the DX2-66): MS-DOS with
+Crynwr's NE2000.COM (FreeDOS 1.3's `net/crynwr`, `NE2000 0x60 3 0x300`)
+and mTCP (`net/mtcp`; both in `~/Development/pc-dl/net-2026-12-21/`, not in
+git): DHCP, PING to the gateway (3 of 3), HTGET of a 200 KB file from this
+computer (python's http.server on 127.0.0.1, 192.0.2.2 to the PC)
+byte for byte, 396 frames in and 90 out, host and sdlpc. Windows 95 OSR
+2.5: Add New Hardware finds "NE2000 Compatible", the drivers from its CD,
+TCP/IP added (DHCP: winipcfg's 192.0.2.15, gateway 192.0.2.2), Internet
+Explorer 4 loads a page from this computer. `WIN95NET.hdd` (Windows Logon
+as the primary logon: no logon box), sdlemu's `pc-win95-net`.
+Not done: the boards (their AT has a 286 and the lwIP side; the card
+isn't in their sources), an NE1000 for the XT, a choice of port and IRQ.
 
 ## Windows 95's own disk driver (2026-12-21)
 

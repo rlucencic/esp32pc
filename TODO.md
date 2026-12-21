@@ -269,4 +269,7 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    - Done 2026-12-21: Windows 95 OSR 2.5 (4.00.950 C, Internet Explorer
      4.72) set up from archive.org's Win95AllinOneIso `Win95OSR25.iso`
      through the CD-ROM (`WIN95OSR25.hdd`, sdlemu's `pc-win95-osr25`).
-   - An NE2000 for networking; 32-64 MB of memory; audio CDs (CUE/BIN).
+   - Done 2026-12-21: an NE2000 (300h, IRQ 3) on usernet, sdlpc's Network
+     row (CLAUDE.md, "The NE2000"): DOS's packet driver and mTCP, Windows
+     95's TCP/IP by DHCP and Internet Explorer 4.
+   - 32-64 MB of memory; audio CDs (CUE/BIN); the NE2000 on the boards.
