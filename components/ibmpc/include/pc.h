@@ -38,6 +38,11 @@ void pc_net_counts(uint32_t *sent, uint32_t *received);
 
 /* The CPU's page table: the XT's 1 MB, the AT's 16 MB */
 #define PC_PAGES(board)     ((board) == PC_AT ? X86_PAGES : 256u)
+/* ... and with a 32-bit bus (the 386DX, the 486s) as much as its memory
+ * past 16 MB needs (sdlpc's 31 and 63 MB) */
+#define PC_PAGES_FOR(board, cpu, ext_kb) \
+    ((board) == PC_AT && X86_BUS32(cpu) && (1024u + (uint32_t)(ext_kb)) / 4u > X86_PAGES \
+         ? (1024u + (uint32_t)(ext_kb)) / 4u : PC_PAGES(board))
 
 /* The memory block the machine gives for ext_kb of extended memory */
 #define PC_RAM_BYTES(ext_kb)    ((1024u + (uint32_t)(ext_kb)) * 1024u)
@@ -50,7 +55,7 @@ typedef struct {
     uint16_t conv_kb;               /* conventional memory: up to 640 */
     uint32_t ext_kb;                /* above 1 MB (the AT) */
     uint8_t *ram;                   /* PC_RAM_BYTES(ext_kb), 4 KB aligned */
-    uintptr_t *page_table;          /* PC_PAGES(board) entries */
+    uintptr_t *page_table;          /* PC_PAGES_FOR(board, cpu, ext_kb) entries */
     /* A real BIOS ROM instead of the built-in BIOS (NULL: built in): 8 to
      * 64 KB, at the top of the first megabyte (the AT's also at the top of
      * 16 MB). Its POST finds ours as option ROMs: the hard disks' INT 13h

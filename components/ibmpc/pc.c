@@ -44,7 +44,7 @@ static void mem_write(void *ctx, uint32_t addr, uint8_t v)
 static void map_memory(void)
 {
     const pc_config_t *cfg = &pc.cfg;
-    pc_map(0, PC_PAGES(cfg->board) << X86_PAGE_SHIFT, NULL, 0);
+    pc_map(0, PC_PAGES_FOR(cfg->board, cfg->cpu, cfg->ext_kb) << X86_PAGE_SHIFT, NULL, 0);
     pc_map(0, (uint32_t)cfg->conv_kb * 1024u, pc.ram, 0);
     if (cfg->video == PC_EGA || cfg->video == PC_VGA) {
         pc_map(0xC0000, 0x8000, pc.ram + 0xC0000, X86_NO_WRITE);   /* the video ROM */
@@ -54,7 +54,9 @@ static void map_memory(void)
     }
     pc_map(0xF0000, 0x10000, pc.ram + 0xF0000, X86_NO_WRITE);
     if (cfg->board == PC_AT) {
-        pc_map(0x100000, cfg->ext_kb * 1024u, pc.ram + 0x100000, 0);
+        /* (a 24-bit bus's: 15 MB at most) */
+        uint32_t room = (PC_PAGES_FOR(cfg->board, cfg->cpu, cfg->ext_kb) << X86_PAGE_SHIFT) - 0x100000;
+        pc_map(0x100000, cfg->ext_kb * 1024u < room ? cfg->ext_kb * 1024u : room, pc.ram + 0x100000, 0);
         if (!X86_BUS32(cfg->cpu)) {
             /* the 286's and 386SX's reset: the ROM's copy at the top of 16
              * MB, over the last 64 KB of 15 MB of extended memory (the BIOS
@@ -316,6 +318,7 @@ bool pc_init(const pc_config_t *cfg)
         bus.shutdown = NULL;        /* the XT has nothing to reset it */
     }
     x86_init(&pc.cpu, cfg->cpu, &bus, cfg->page_table);
+    x86_set_memory_pages(&pc.cpu, PC_PAGES_FOR(cfg->board, cfg->cpu, cfg->ext_kb));
     x86_set_fpu(&pc.cpu, cfg->fpu);
     if (cfg->cpu == X86_80286) {
         x86_set_wait(&pc.cpu, 1);   /* the IBM AT's memory: one wait state */

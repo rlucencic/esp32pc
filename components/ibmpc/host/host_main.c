@@ -250,7 +250,7 @@ int main(int argc, char **argv)
         s_cfg.net_send = net_send;
         memcpy(s_cfg.net_mac, (const uint8_t[6]){ 0x02, 0x00, 0x4E, 0x45, 0x00, 0x01 }, 6);
     }
-    s_cfg.page_table = calloc(X86_PAGES, sizeof(uintptr_t));
+    s_cfg.page_table = calloc(PC_PAGES_FOR(s_cfg.board, s_cfg.cpu, s_cfg.ext_kb), sizeof(uintptr_t));
     if (!pc_init(&s_cfg)) {
         fprintf(stderr, "pc_init failed\n");
         return 1;
