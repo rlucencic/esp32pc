@@ -32,6 +32,9 @@
  *   PC_WAV=<file.wav>              the speaker's sound
  *   PC_PRINTER=<file>              LPT1's printer: what's printed, appended
  *   PC_MIDI=<file>                 the Sound Blaster's MIDI out: the bytes sent, appended
+ *   PC_NET=1                       an NE2000 (300h, IRQ 3; the AT) on esp32emu's usernet: 192.0.2.0/24,
+ *                                  the gateway .2 this computer, DNS .3, the PC .15 (DHCP's); the
+ *                                  frames each way counted at the end
  *   PC_FPU                         a coprocessor (the 8087, the AT's 287, the 386's 387; the 486DX's
  *                                  and DX2's own: set it for them)
  *   PC_DRAM=<page bits>:<hit>:<miss>   the 386's page-mode DRAM, its wait states (pc.c's
@@ -51,6 +54,8 @@
 #include "emudbg.h"
 #include "x86.h"
 #include "video.h"
+#include "usernet.h"
+#include <time.h>
 
 const vga_regs_t *vga_regs(void);
 uint8_t *vga_planes(void);
@@ -74,6 +79,33 @@ static bool printer(uint8_t byte)
 static void midi(uint8_t byte)
 {
     fputc(byte, s_midi);
+}
+
+static usernet_t *s_net;
+
+static void net_send(const uint8_t *frame, int len)
+{
+    usernet_from_guest(s_net, frame, len);
+}
+
+static void net_log(void *ctx, const char *text)
+{
+    (void)ctx;
+    fprintf(stderr, "usernet: %s\n", text);
+}
+
+/* Each frame: the sockets (on this computer's clock), then the frames the
+ * card has room for */
+static void net_frame(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    usernet_poll(s_net, (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u));
+    const uint8_t *f;
+    int n;
+    while ((n = usernet_peek(s_net, &f)) > 0 && pc_net_receive(f, n)) {
+        usernet_pop(s_net);
+    }
 }
 
 void x86_host_hook(x86_t *c);
@@ -209,6 +241,15 @@ int main(int argc, char **argv)
     if ((e = getenv("PC_MIDI")) && (s_midi = fopen(e, "ab"))) {
         s_cfg.midi = midi;
     }
+    if (getenv("PC_NET")) {
+        usernet_config_t nc = { .loopback_only = true, .log = net_log };
+        if (!(s_net = usernet_new(&nc))) {
+            fprintf(stderr, "PC_NET: usernet didn't start\n");
+            return 1;
+        }
+        s_cfg.net_send = net_send;
+        memcpy(s_cfg.net_mac, (const uint8_t[6]){ 0x02, 0x00, 0x4E, 0x45, 0x00, 0x01 }, 6);
+    }
     s_cfg.page_table = calloc(X86_PAGES, sizeof(uintptr_t));
     if (!pc_init(&s_cfg)) {
         fprintf(stderr, "pc_init failed\n");
@@ -288,6 +329,9 @@ int main(int argc, char **argv)
     emudbg_host_run("PC_DEBUG", pc_run_frame, pc_screen_hz());
     for (s_frame = 0; s_frame < frames; s_frame++) {
         pc_run_frame();
+        if (s_net) {
+            net_frame();
+        }
         if (wav) {
             int16_t buf[2048 * 2];
             int n;
@@ -426,6 +470,16 @@ int main(int argc, char **argv)
         fseek(wav, 0, SEEK_SET);
         fwrite(h, 1, 44, wav);
         fclose(wav);
+    }
+    if (s_net) {
+        usernet_stats_t st;
+        uint32_t sent, received;
+        usernet_stats(s_net, &st);
+        pc_net_counts(&sent, &received);
+        printf("net: the card sent %u frames and took %u; usernet %u in, %u out, %u dropped; the PC %s%u.%u.%u.%u\n",
+               (unsigned)sent, (unsigned)received, (unsigned)st.frames_in, (unsigned)st.frames_out,
+               (unsigned)st.frames_dropped, st.guest_seen ? "" : "(not seen) ", (unsigned)(st.guest_ip >> 24),
+               (unsigned)(st.guest_ip >> 16 & 255), (unsigned)(st.guest_ip >> 8 & 255), (unsigned)(st.guest_ip & 255));
     }
     if (!getenv("PC_QUIET")) {
         pc_status_t s;
