@@ -217,6 +217,8 @@ static void identify(const disk_t *d)
 #undef W
     h.pos = 0;
     h.len = SECTOR;
+    h.left = 0;                     /* one block, whose end ends the command (it went on to a second
+                                     * IDENTIFY: another interrupt and DRQ after the data was read) */
     h.status = ST_DRDY | ST_DSC | ST_DRQ;
     set_irq(true);
 }
