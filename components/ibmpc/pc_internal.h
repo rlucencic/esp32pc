@@ -167,6 +167,7 @@ uint8_t port61_read(void);
 /* Port 61h's speaker bits (the XT's through its 8255) */
 void port61_write(uint8_t v);
 void rtc_reset(void);
+void rtc_hard_disks(void);        /* CMOS's hard disk types from the disks there */
 uint8_t rtc_read(int port);
 void rtc_write(int port, uint8_t v);
 uint64_t rtc_next_event(void);

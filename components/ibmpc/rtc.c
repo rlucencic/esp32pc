@@ -95,6 +95,32 @@ static void checksum(void)
     s_ram[0x2F] = (uint8_t)sum;
 }
 
+/* The hard disk types (12h, type 47 at 19h and 1Ah) of the disks there now.
+ * pc_init() resets before the images go in, so the POST sets them again
+ * (bios_disk_init()), as it builds INT 41h's tables: Windows 95's ESDI_506
+ * takes a drive whose CMOS type is 0 for no BIOS disk, and gave up the
+ * primary controller (Code 10: C: in MS-DOS compatibility mode).
+ */
+void rtc_hard_disks(void)
+{
+    uint8_t hd = 0;
+    s_ram[0x19] = s_ram[0x1A] = 0;
+    if (pc.cfg.bios_rom) {
+        /* a real BIOS: the hard disks are the option ROM's */
+    } else {
+        if (disks[PC_FLOPPIES].present) {
+            hd |= 0xF0;
+            s_ram[0x19] = 47;
+        }
+        if (disks[PC_FLOPPIES + 1].present) {
+            hd |= 0x0F;
+            s_ram[0x1A] = 47;
+        }
+    }
+    s_ram[0x12] = hd;
+    checksum();
+}
+
 void rtc_reset(void)
 {
     s_epoch = time(NULL);
@@ -106,18 +132,7 @@ void rtc_reset(void)
     s_ram[0x0B] = 0x02;             /* 24 hours, BCD */
     s_ram[0x0D] = 0x80;             /* the battery is good */
     s_ram[0x10] = 0x44;             /* A: and B: 1.44 MB */
-    uint8_t hd = 0;
-    if (pc.cfg.bios_rom) {
-        /* a real BIOS: the hard disks are the option ROM's */
-    } else if (disks[PC_FLOPPIES].present) {
-        hd |= 0xF0;
-        s_ram[0x19] = 47;
-    }
-    if (disks[PC_FLOPPIES + 1].present && !pc.cfg.bios_rom) {
-        hd |= 0x0F;
-        s_ram[0x1A] = 47;
-    }
-    s_ram[0x12] = hd;
+    rtc_hard_disks();
     uint8_t display = pc.cfg.video == PC_HERCULES ? 3 : pc.cfg.video == PC_CGA ? 2 : 0;
     s_ram[0x14] = (uint8_t)(0x01 | (pc.cfg.fpu ? 0x02 : 0) | (display << 4) | ((PC_FLOPPIES - 1) << 6));
     s_ram[0x15] = (uint8_t)pc.cfg.conv_kb;

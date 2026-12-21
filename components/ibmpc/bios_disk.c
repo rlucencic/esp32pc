@@ -37,6 +37,9 @@ void bios_disk_init(void)
         t[14] = d->sectors;
     }
     *bda(0x75) = (uint8_t)hard_disks();
+    if (pc.cfg.board == PC_AT) {
+        rtc_hard_disks();
+    }
 }
 
 /* The disk for a drive number, -1 none */
