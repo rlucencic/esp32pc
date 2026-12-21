@@ -28,6 +28,12 @@ void pc_cd_eject(void);
 const char *pc_cd_path(void);
 uint32_t pc_cd_blocks(void);
 uint32_t pc_cd_reads(void);
+/* The NE2000's cable: a frame for it (destination first, no CRC), from the
+ * emulation task: 1 taken (or filtered out, or the card stopped), 0 no room
+ * in its ring yet (offer it again later) */
+int pc_net_receive(const uint8_t *frame, int len);
+bool pc_net_present(void);
+void pc_net_counts(uint32_t *sent, uint32_t *received);
 #endif
 
 /* The CPU's page table: the XT's 1 MB, the AT's 16 MB */
@@ -87,6 +93,12 @@ typedef struct {
      * as the 386 is (PC_V7): there a plain VGA
      */
     bool svga;
+    /* An NE2000 at I/O 300h, IRQ 3 (the AT, off the boards: ne2000.c): a
+     * frame it sends (destination first, no CRC), from the emulation task;
+     * the frames for it go in through pc_net_receive(). NULL: no card
+     */
+    void (*net_send)(const uint8_t *frame, int len);
+    uint8_t net_mac[6];             /* its station address (in its PROM) */
 } pc_config_t;
 
 bool pc_init(const pc_config_t *cfg);

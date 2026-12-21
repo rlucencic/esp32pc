@@ -109,7 +109,7 @@ static uint8_t io_in(void *ctx, uint16_t port)
         }
     }
 #ifndef ESP_PLATFORM
-    if (pc.cfg.board == PC_AT && atapi_in(port, &v)) {
+    if (pc.cfg.board == PC_AT && (atapi_in(port, &v) || ne2000_in(port, &v))) {
         return v;
     }
 #endif
@@ -126,6 +126,9 @@ static uint16_t io_inw(void *ctx, uint16_t port)
 #ifndef ESP_PLATFORM
     if ((port & 0x3FF) == 0x170 && pc.cfg.board == PC_AT) {
         return atapi_read_word();
+    }
+    if (ne2000_data_port(port)) {
+        return ne2000_read_word();
     }
 #endif
     if ((port & 0x3FF) == 0x1F0 && pc.cfg.board == PC_AT) {
@@ -175,7 +178,7 @@ static void io_out(void *ctx, uint16_t port, uint8_t v)
         return;
     }
 #ifndef ESP_PLATFORM
-    if (pc.cfg.board == PC_AT && atapi_out(port, v)) {
+    if (pc.cfg.board == PC_AT && (atapi_out(port, v) || ne2000_out(port, v))) {
         return;
     }
 #endif
@@ -189,6 +192,10 @@ static void io_outw(void *ctx, uint16_t port, uint16_t v)
 #ifndef ESP_PLATFORM
     if ((port & 0x3FF) == 0x170 && pc.cfg.board == PC_AT) {
         atapi_write_word(v);
+        return;
+    }
+    if (ne2000_data_port(port)) {
+        ne2000_write_word(v);
         return;
     }
 #endif
@@ -387,6 +394,7 @@ void pc_reset(void)
     fdc_reset();
 #ifndef ESP_PLATFORM
     atapi_reset();
+    ne2000_reset();
 #endif
     hdc_reset();
     uart_reset();

@@ -220,6 +220,15 @@ void atapi_write_word(uint16_t v);
 uint64_t atapi_next_event(void);
 void atapi_event(uint64_t now);
 #endif
+/* The NE2000 (300h-31Fh, IRQ 3; ne2000.c, off the boards) */
+#ifndef ESP_PLATFORM
+void ne2000_reset(void);
+bool ne2000_in(uint16_t port, uint8_t *v);
+bool ne2000_out(uint16_t port, uint8_t v);
+bool ne2000_data_port(uint16_t port);
+uint16_t ne2000_read_word(void);
+void ne2000_write_word(uint16_t v);
+#endif
 /* The AT's hard disk controller (1F0h-1F7h, 3F6h, IRQ 14) */
 void hdc_reset(void);
 bool hdc_in(uint16_t port, uint8_t *v);
