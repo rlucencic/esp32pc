@@ -723,10 +723,19 @@ the program ends: a machine started without an image has no drive. The host's
   a second "Standard IDE/ESDI Hard Disk Controller" (170h, IRQ 15), and
   after the restart ESDI_506 drives the CD (the CDROM class in Device
   Manager, D: without DOS drivers, no compatibility mode).
+- **Windows 95 OSR 2.5 set up from its CD** (2026-12-21): archive.org's
+  Win95AllinOneIso `Win95OSR25.iso` (MD5 8542b6ed...; in
+  `~/Development/pc-dl/win95osr25-2026-12-21/` with the DOS drivers, not in
+  git), `D:\WIN95\SETUP` from MS-DOS 6.22 with UDVD2 and SHSUCDX on the
+  DX2-66: Setup's detection (CD-ROM Drive ticked) installs the secondary
+  controller itself, IE 4's Active Setup copies from the CD after the
+  first restart (~10 minutes in warp, 3.2 times real time), the Video Seven
+  detected (1024 x 768 x 256 chosen after). System Properties: 4.00.950 C,
+  IE 4.0 4.72.2106.8. `WIN95OSR25.hdd` in `~/sdlemu/pc`.
 - **Not done**: audio tracks (CUE/BIN), DMA, a slave on the channel, the
   boards (no IDE CD-ROM on a 286; the PSRAM would hold no image anyway).
 
-Windows 95's C: stays in MS-DOS compatibility mode (IOS.LOG: "Unit number
+Windows 95's C: stays in MS-DOS compatibility mode, RTM's and OSR 2.5's alike (IOS.LOG: "Unit number
 02 going through real mode drivers"; Device Manager: the primary IDE
 controller Code 10). Its ESDI_506 probes the primary channel (the 55h/AAh
 register test, IDENTIFY of the master and of the slave) and then sends no
