@@ -444,6 +444,11 @@ static void post(x86_t *c)
     set_vector(0x1E, 0xF000, A_DISK_PARAMS);
     set_vector(0x1F, 0, 0);
     if (at) {
+        /* Windows 95 calls INT 68h (AH=4Fh) before entering protected
+         * mode. With no handler installed it would execute the IVT at 0:0. */
+        if (c->model >= X86_80386) {
+            set_vector(0x68, 0xF000, A_IRET);
+        }
         set_vector(0x70, 0xF000, s_at_int70);
         set_vector(0x71, 0xF000, s_at_int71);
         set_vector(0x72, 0xF000, s_at_irq);

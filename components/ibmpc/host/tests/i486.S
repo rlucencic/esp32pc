@@ -47,6 +47,16 @@ main:
     call newline
     movw %sp, A(saved_sp)
 
+    /* Windows 95 probes INT 68h during startup. Check for a null
+     * vector before calling so a missing handler reports BAD. */
+    movw 0x68 * 4, %ax
+    orw 0x68 * 4 + 2, %ax
+    jz 1f
+    movw $0x4F95, %ax
+    int $0x68
+    movw %ax, A(r_probe)
+1:
+
     TOGGLES(18, r_det)                  /* AC: the 486 */
     TOGGLES(21, r_det + 2)              /* ID: CPUID */
     cmpw $0, A(r_det) + 2
@@ -386,6 +396,7 @@ space:
 
 #define CHECK(label, value, n, expect) .word A(label), A(value), n, A(expect)
 checks:
+    CHECK(t_probe, r_probe, 1, x_probe)
     CHECK(t_det, r_det, 2, x_det)
     CHECK(t_cr0, r_cr0, 6, x_cr0)
     CHECK(t_bswap, r_bswap, 2, x_bswap)
@@ -400,6 +411,9 @@ checks:
     .word 0
 
 t_title:  .asciz "486"
+t_probe:  .asciz "BIOS INT 68h:"
+r_probe:  .word 0
+x_probe:  .word 0x4F95
 t_det:    .asciz "EFLAGS AC, ID toggle:"
 t_cr0:    .asciz "CR0 ET, CD NW, NW alone (13, 0), NE WP AM:"
 t_bswap:  .asciz "BSWAP:"
