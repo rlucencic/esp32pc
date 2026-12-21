@@ -251,3 +251,20 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    `emudbg` pause/regs/step against `sdlpc`.
    Left: interactive VS Code stepping, VME and CR4 (the later 486s'), a jump
    into a line's end. Small to medium.
+
+7. **Windows 95 on the 486, and a CD-ROM (sdlpc's; none on the boards).**
+   Done 2026-12-21: Windows 95 RTM installed on the DX2-66 (`WIN95V7.hdd`,
+   `WIN95VGA.hdd` in `~/sdlemu/pc`; the BIOS's INT 68h probe and the DOS
+   window's text through the VGA aperture fixed), and an ATAPI CD-ROM on
+   the secondary IDE channel (`atapi.c`, CLAUDE.md "The CD-ROM"): MS-DOS
+   with UDVD2 and SHSUCDX or MSCDEX, Windows 95 through MSCDEX and through
+   its own driver (ESDI_506, after Add New Hardware: `WIN95CD.hdd`,
+   sdlemu's `pc-win95-cd` smoke test). `hdc.c`'s IDENTIFY no longer starts
+   itself again after its data was read.
+   Left:
+   - Windows 95's C: in MS-DOS compatibility mode: ESDI_506 refuses the
+     primary controller (Code 10) after identifying its drives (CLAUDE.md,
+     "The CD-ROM"). Compatibility-mode paging with it.
+   - Windows 95 OSR 2.5 on a disk of its own, set up from its ISO through
+     the CD-ROM (archive.org's Win95AllinOneIso has RTM to OSR 2.5).
+   - An NE2000 for networking; 32-64 MB of memory; audio CDs (CUE/BIN).

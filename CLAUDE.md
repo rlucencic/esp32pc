@@ -58,6 +58,7 @@ shared with the other projects: after another one, a full `flash`.
 | `kbc.c`, `rtc.c` | The AT's 8042 (command byte, A20 gate, CPU reset, the keyboard's answers) and port 61h (refresh toggle); the MC146818 clock and CMOS RAM (time from the board's clock, update-in-progress, periodic IRQ 8, the shutdown byte) |
 | `dma.c`, `fdc.c` | The 8237s (the AT's second, page registers, the XT's refresh counting on channel 0) and the 765 through `../esp32emu/components/upd765` (DMA, IRQ 6, four units) |
 | `hdc.c` | The AT's hard disk controller: the WD1003's task file as IDE drives answer it (1F0h-1F7h, 3F6h, IRQ 14; CHS and LBA, multiple, identify) |
+| `atapi.c` | Off the boards: an ATAPI CD-ROM, the secondary IDE channel's master (170h-177h, 376h, IRQ 15), an ISO image's 2048-byte blocks through PIO packets |
 | `uart.c` | COM1 (an 8250 at 3F8h, IRQ 4) and a Microsoft mouse on it (`pc_mouse()`) |
 | `lpt.c` | LPT1 (378h-37Ah, the printer adapter's registers) when `pc_config_t.printer` takes the bytes |
 | `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
@@ -685,6 +686,53 @@ and in Standard Mode at 1024 x 768, the pointer followed to the corner, a
 full-screen DOS box (DIR) and back; SUPERVGA.DRV at 800 x 600 x 16; sdlpc
 headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
 `~/Development/pc-dl/win31-2026-12-03/win31-v7.hdd`.
+
+## The CD-ROM (sdlpc's, 2026-12-21)
+
+`atapi.c`, compiled off the boards only (`ESP_PLATFORM`: not in the
+component's sources; `pc.c`'s calls are inside `#ifndef`): an ATAPI CD-ROM
+drive on the AT's secondary IDE channel (master; 170h-177h, 376h, IRQ 15),
+reading a data CD's ISO image (`pc_cd_insert()`, the size a multiple of
+2048 bytes; on Windows, where `long` is 32 bits, images up to 2 GB). It
+appears when the first image goes in and stays, empty, after an eject until
+the program ends: a machine started without an image has no drive. The host's
+`PC_CD=<file.iso>`, `PC_INSERT`'s drive 4; sdlpc's fifth drive, "CD-ROM"
+(`.iso` files in the Disks list).
+
+- **The device**: the ATAPI signature (14h EBh) after a reset, DEVICE
+  RESET, EXECUTE DIAGNOSTIC and an aborted IDENTIFY DEVICE; IDENTIFY PACKET
+  DEVICE (removable CD-ROM, 12-byte packets, LBA, no DMA, "SDLPC ATAPI
+  CD-ROM" 1.00); PACKET with the host's byte count limit (one DRQ block of
+  at most that, one sector a block, the interrupt reason in the sector
+  count register). PIO only.
+- **The packets**: TEST UNIT READY, REQUEST SENSE, INQUIRY, START STOP
+  UNIT (the tray), PREVENT/ALLOW, READ CAPACITY, READ(10) and READ(12),
+  SEEK(10), READ TOC (one data track and the lead-out, LBA or MSF, formats
+  0 and 1), READ SUB-CHANNEL (no audio: MSCDEX polls it, and UDVD2 reset
+  the drive after each ILLEGAL REQUEST), MODE SENSE(10) of the capabilities
+  page (2Ah). A new image or an eject is a UNIT ATTENTION (6/28h) on the next
+  command; an empty tray NOT READY (2/3Ah); anything else ILLEGAL REQUEST
+  (5/20h).
+- **Checked** (host and sdlpc, the 486 DX2-66): MS-DOS 6.22 with UDVD2
+  and SHSUCDX (the drive found on the secondary channel, files copied off
+  the ISO byte for byte), Windows 95's DOS mode with UDVD2 and MSCDEX (DIR,
+  COPY of a 34 KB file identical, discs changed and ejected: the new
+  volume, then "Not ready reading drive D"), Windows 95's desktop through
+  MSCDEX (Explorer's "W95setup (D:)", Notepad opening a file on it, a disc
+  changed while it runs). Windows 95's own driver: Add New Hardware finds
+  a second "Standard IDE/ESDI Hard Disk Controller" (170h, IRQ 15), and
+  after the restart ESDI_506 drives the CD (the CDROM class in Device
+  Manager, D: without DOS drivers, no compatibility mode).
+- **Not done**: audio tracks (CUE/BIN), DMA, a slave on the channel, the
+  boards (no IDE CD-ROM on a 286; the PSRAM would hold no image anyway).
+
+Windows 95's C: stays in MS-DOS compatibility mode (IOS.LOG: "Unit number
+02 going through real mode drivers"; Device Manager: the primary IDE
+controller Code 10). Its ESDI_506 probes the primary channel (the 55h/AAh
+register test, IDENTIFY of the master and of the slave) and then sends no
+more commands, the same with a slave disk attached. `hdc.c` started a second
+IDENTIFY after the first one's data had been read (another interrupt and
+DRQ); fixed (2026-12-21), but the controller is still refused: not found yet.
 
 ## Testing
 
