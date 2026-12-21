@@ -417,9 +417,12 @@ CS:EIP's first run, disassembled by objdump, and the VGA's ports logged):
   replays the log with IN and OUT; a mode's clearing and the fonts as REP
   STOSW and MOVSB into the window, plane 2 selected around them, so a DOS
   box set up in the background has the font in its own copy of the card's
-  memory (`bios_vga_begin()`). INT 10h's other memory writes (text,
-  scrolling, pixels) still go straight to the card: a windowed or background
-  DOS box's text isn't in its copy (not tried yet).
+  memory (`bios_vga_begin()`). In V86 mode INT 10h now reads and writes
+  text cells, including scrolls, through the CPU at B8000h (B0000h for
+  mode 7). Windows 95 maps those addresses to the DOS window's buffer.
+  Writing directly to the VGA planes lost characters and marked the top
+  of the desktop. Checked with `pc-win95-dos` on the 486 DX2 using Video
+  Seven at 1024 x 768 x 256. Graphics drawing still uses the card directly.
 - INT 13h moved conventional-memory buffers straight in `pc.ram`: in V86
   with paging DOS's sector buffer is another physical page, so the swap file
   (through DOS) was read and written elsewhere, and KRNL386's page brought

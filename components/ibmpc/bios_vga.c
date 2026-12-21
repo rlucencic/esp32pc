@@ -452,8 +452,8 @@ void bios_vga_init(x86_t *c)
  * mode's clearing and the fonts go into the log too, for the stub to write
  * through the CPU: a DOS box set up in the background has its own copy of
  * the card's memory, the font in its plane 2 (else the full screen showed
- * the desktop's pixels for glyphs). The rest of the memory is written
- * straight (a background or windowed DOS box's text not into its copy).
+ * the desktop's pixels for glyphs). Text cells go through the CPU's
+ * mapping during the trap. Graphics drawing still uses the card directly.
  */
 static struct {
     bool on, full;
@@ -1071,11 +1071,43 @@ static bool text_mode(void)
     return kind() == K_TEXT;
 }
 
-/* A text cell's character (plane 0) and attribute (plane 1) */
-static uint8_t *cell(int page, int row, int col)
+/* A V86 monitor can map the DOS window's text buffer to RAM while the
+ * physical VGA planes hold the desktop. Use the guest's text aperture in
+ * that case, including the page dirty bit the monitor uses for redraws. */
+static uint32_t cell_offset(int page, int row, int col)
 {
-    uint32_t off = ((uint32_t)page * bda16(0x4C) + (uint32_t)(row * columns() + col) * 2) & 0x7FFE;
-    return vga_planes() + off * 4;
+    return ((uint32_t)page * bda16(0x4C) + (uint32_t)(row * columns() + col) * 2) & 0x7FFE;
+}
+
+static uint16_t cell_read(uint32_t off)
+{
+#if X86_HAS_386
+    if (s_log.on) {
+        return x86_read16(&pc.cpu, (mode() == 7 ? 0xB0000 : 0xB8000) + off);
+    }
+#endif
+    const uint8_t *p = vga_planes() + off * 4;
+    return p[0] | (uint16_t)p[1] << 8;
+}
+
+static void cell_write(uint32_t off, uint16_t value, bool with_attr)
+{
+#if X86_HAS_386
+    if (s_log.on) {
+        uint32_t addr = (mode() == 7 ? 0xB0000 : 0xB8000) + off;
+        if (with_attr) {
+            x86_write16(&pc.cpu, addr, value);
+        } else {
+            x86_write8(&pc.cpu, addr, (uint8_t)value);
+        }
+        return;
+    }
+#endif
+    uint8_t *p = vga_planes() + off * 4;
+    p[0] = (uint8_t)value;
+    if (with_attr) {
+        p[1] = (uint8_t)(value >> 8);
+    }
 }
 
 static void update_cursor(int page)
@@ -1329,15 +1361,8 @@ static void scroll(bool up, int lines, uint8_t attr_v, int r0, int c0, int r1, i
         bool from = up ? src <= r1 : src >= r0;
         if (text_mode()) {
             for (int c = c0; c <= c1; c++) {
-                uint8_t *d = cell(page, r, c);
-                if (from) {
-                    const uint8_t *s = cell(page, src, c);
-                    d[0] = s[0];
-                    d[1] = s[1];
-                } else {
-                    d[0] = 0x20;
-                    d[1] = attr_v;
-                }
+                uint16_t value = from ? cell_read(cell_offset(page, src, c)) : 0x20 | (attr_v << 8);
+                cell_write(cell_offset(page, r, c), value, true);
             }
             continue;
         }
@@ -1412,11 +1437,7 @@ static void write_chars(int page, uint8_t ch, uint8_t attr_v, bool with_attr, in
             break;
         }
         if (text_mode()) {
-            uint8_t *p = cell(page, r, c);
-            p[0] = ch;
-            if (with_attr) {
-                p[1] = attr_v;
-            }
+            cell_write(cell_offset(page, r, c), ch | (attr_v << 8), with_attr);
         } else {
             gfx_char(page, r, c, ch, attr_v);
         }
@@ -1447,7 +1468,7 @@ static void tty(uint8_t ch, uint8_t color, bool write)
     default:
         if (write) {
             if (text_mode()) {
-                cell(page, row, col)[0] = ch;
+                cell_write(cell_offset(page, row, col), ch, false);
             } else {
                 gfx_char(page, row, col, ch, color);
             }
@@ -1460,7 +1481,7 @@ static void tty(uint8_t ch, uint8_t color, bool write)
     }
     if (row >= rows()) {
         row = rows() - 1;
-        uint8_t attr_v = text_mode() ? cell(page, row, col)[1] : 0;
+        uint8_t attr_v = text_mode() ? (uint8_t)(cell_read(cell_offset(page, row, col)) >> 8) : 0;
         scroll(true, 1, attr_v, 0, 0, rows() - 1, cols - 1);
     }
     set_cursor(page, row, col);
@@ -2115,9 +2136,7 @@ void bios_vga_int10(x86_t *c)
     case 0x08:
         if (text_mode()) {
             uint16_t pos = bda16(0x50 + page * 2);
-            const uint8_t *p = cell(page, pos >> 8, pos & 0xFF);
-            R_AL(c) = p[0];
-            R_AH(c) = p[1];
+            X86_REG16(c, X86_AX) = cell_read(cell_offset(page, pos >> 8, pos & 0xFF));
         } else {
             uint16_t pos = bda16(0x50 + page * 2);
             R_AL(c) = gfx_read_char(page, pos >> 8, pos & 0xFF);
