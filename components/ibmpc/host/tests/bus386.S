@@ -1,7 +1,8 @@
 /* The 386's address bus (the AT with PC_CPU=386 or 386sx), from a flat
  * 4 GB segment: FFFFFFF0h (where the reset begins) and the top 64 KB of 4
  * GB read the BIOS; 16 MB + 600h is the bus on a 386DX (FFh, its writes
- * gone) and 600h again on a 386SX (24 bits); the A20 gate closed folds
+ * gone; or memory, with more than 15 MB extended) and 600h again on a
+ * 386SX (24 bits); the A20 gate closed folds
  * 100700h onto 700h, also through a page mapped to 100000h (the gate is on
  * the physical address), and opened again doesn't. The first line says
  * which bus it found; each other line: the value, what it should be, OK
@@ -60,6 +61,8 @@ pm32:
     movl 0x1000600, %eax
     movl %eax, A(r_hi)
     movl $0xDEADBEEF, 0x1000600
+    movl 0x1000600, %eax
+    movl %eax, A(r_hi2)
     movl 0x600, %eax
     movl %eax, A(r_lo)
 
@@ -154,15 +157,22 @@ rm_back:
     movw A(saved_sp), %sp
     sti
 
-    /* which bus: the DX's reads FFFFFFFFh at 16 MB */
+    /* which bus: the SX's write to 16 MB + 600h lands on 600h; the DX's
+       reads FFFFFFFFh there, or its memory past 16 MB (sdlpc's 31 and 63
+       MB) what was written */
     movw $A(t_sx), %si
     movl $0x5A5A1234, A(x_hi)           /* the SX's values */
     movl $0xDEADBEEF, A(x_lo)
-    cmpl $0xFFFFFFFF, A(r_hi)
-    jne 1f
+    cmpl $0xDEADBEEF, A(r_lo)
+    je 1f
     movw $A(t_dx), %si
     movl $0xFFFFFFFF, A(x_hi)
     movl $0x5A5A1234, A(x_lo)
+    cmpl $0xDEADBEEF, A(r_hi2)
+    jne 1f
+    movw $A(t_dxmem), %si
+    movl A(r_hi), %eax                  /* (memory: what was there) */
+    movl %eax, A(x_hi)
 1:  call print
     call newline
 
@@ -225,6 +235,7 @@ checks:
 
 t_title:    .asciz "386 address bus"
 t_dx:       .asciz "32-bit bus (386DX)"
+t_dxmem:    .asciz "32-bit bus (386DX), memory past 16 MB"
 t_sx:       .asciz "24-bit bus (386SX)"
 t_hi:       .asciz "16 MB + 600h: "
 t_lo:       .asciz "600h after writing there: "
@@ -241,6 +252,7 @@ s_bad:      .asciz " BAD"
     .balign 4
 r_hi:       .long 0
 r_lo:       .long 0
+r_hi2:      .long 0
 r_top:      .long 0
 r_rom:      .long 0
 r_off:      .long 0
