@@ -5,7 +5,8 @@
  * second round, from them so (REP MOVSB with CX 2: "an old revision on
  * which Windows NT cannot run"). Each trap's CX and IP are kept; each line:
  * what was looked at, the value, what it should be, OK or BAD; the BADs
- * last. PC_CPU=386 (or 486, 486sx, 486dx2).
+ * last. The AT's 286 (it traps each round too), or PC_CPU=386 (486,
+ * 486sx, 486dx2).
  */
 #include "boot.h"
 

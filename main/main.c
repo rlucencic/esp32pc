@@ -173,7 +173,8 @@ static bool start(void)
     s_cfg.cpu = settings.cpu;
     s_cfg.cpu_hz = settings.khz == 4772 ? 4772727 : settings.khz * 1000u;
     s_cfg.fpu = settings.fpu != 0;
-    s_cfg.video = settings.video;
+    s_cfg.video = settings.video == VIDEO_V7 ? PC_VGA : (pc_video_t)settings.video;
+    s_cfg.svga = settings.video == VIDEO_V7;
     s_cfg.conv_kb = settings.ram_kb;
     s_cfg.ext_kb = ext;
     if (s_copier == NULL) {
@@ -318,7 +319,7 @@ enum { CHOICE_MACHINE, CHOICE_PROCESSOR, CHOICE_FPU, CHOICE_VIDEO, CHOICE_MEMORY
 
 static const char *const machine_names[] = { "PC/XT", "PC/AT", "" };
 static const char *const fpu_names[] = { "Off", "On", "" };
-static const char *const video_names[] = { "CGA", "Hercules", "EGA", "VGA", "" };
+static const char *const video_names[] = { "CGA", "Hercules", "EGA", "VGA", "Video 7", "" };
 
 static int machine_get(void)
 {
@@ -374,15 +375,20 @@ static void processor_set(int i)
     }
 }
 
-/* (the row's order is pc_video_t's) */
+/* (the row's order is pc_video_t's, then the Video Seven on the Tab5's AT) */
+static int video_last(void)
+{
+    return HAS_V7 && settings.machine == MACHINE_AT ? VIDEO_V7 : PC_VGA;
+}
+
 static int video_get(void)
 {
-    return settings.video <= PC_VGA ? settings.video : 0;
+    return settings.video <= video_last() ? settings.video : 0;
 }
 
 static void video_set(int i)
 {
-    if (i >= PC_CGA && i <= PC_VGA) {
+    if (i >= PC_CGA && i <= video_last()) {
         settings.video = (uint8_t)i;
         settings_save();
     }
@@ -411,8 +417,8 @@ static void memory_set(int i)
     }
 }
 
-/* The Processor and Memory rows' buttons follow the machine and processor */
-static const char *s_processor_names[5], *s_memory_names[5];
+/* The Processor, Video and Memory rows' buttons follow the machine and processor */
+static const char *s_processor_names[5], *s_memory_names[5], *s_video_names[6];
 
 static const char *const *choice_names(int i)
 {
@@ -424,6 +430,14 @@ static const char *const *choice_names(int i)
         }
         s_processor_names[n] = "";
         return s_processor_names;
+    }
+    if (i == CHOICE_VIDEO) {
+        n = video_last() + 1;
+        for (int k = 0; k < n; k++) {
+            s_video_names[k] = video_names[k];
+        }
+        s_video_names[n] = "";
+        return s_video_names;
     }
     if (i == CHOICE_MEMORY) {
         const memory_t *m = settings_memories(settings.cpu, &n);
@@ -628,7 +642,7 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
     char text[320];
     /* the settings until the machine starts */
     bool started = s_cfg.conv_kb != 0;
-    pc_video_t video = started ? s_cfg.video : (pc_video_t)settings.video;
+    int video = started ? (s_cfg.svga ? VIDEO_V7 : (int)s_cfg.video) : settings.video;
     bool at = started ? s_cfg.board == PC_AT : settings.cpu == X86_80286;
     unsigned ext = started ? s_cfg.ext_kb : settings.ext_kb;
     x86_model_t cpu = started ? s_cfg.cpu : (x86_model_t)settings.cpu;
@@ -728,18 +742,20 @@ static void status_rows(emu_json_t *j, const pc_status_t *s)
         emu_json_row_bar(j, "Free XMS", text, (int)(used_kb * 100 / (free_kb + used_kb)));
     }
 
-    bool ega = video == PC_EGA || video == PC_VGA;
+    bool ega = video == PC_EGA || video == PC_VGA || video == VIDEO_V7;
     if (s_cfg.bios_rom) {
         snprintf(text, sizeof(text), "A %u KB BIOS ROM; the built-in one's hard disks at C8000h%s",
                  (unsigned)(s_cfg.bios_size / 1024), ega ? ", its video BIOS at C0000h" : "");
     } else {
         snprintf(text, sizeof(text), "The built-in BIOS at F0000h (no ROM image)%s",
-                 ega ? (video == PC_VGA ? ", the VGA's BIOS at C0000h" : ", the EGA's BIOS at C0000h") : "");
+                 !ega ? "" : video == VIDEO_V7 ? ", the Video Seven's BIOS (VESA's too) at C0000h"
+                 : video == PC_VGA ? ", the VGA's BIOS at C0000h" : ", the EGA's BIOS at C0000h");
     }
     emu_json_row(j, "ROM", text);
 
     int n = snprintf(text, sizeof(text), "%s, BIOS mode %02Xh: %s, %d x %d at %d Hz",
-                     video_names[video <= PC_VGA ? video : 0], m.bios_mode, s->mode, s->width, s->height,
+                     video == VIDEO_V7 ? "Video Seven VGA (1 MB)" : video_names[video <= PC_VGA ? video : 0],
+                     m.bios_mode, s->mode, s->width, s->height,
                      pc_screen_hz());
     if (strstr(s->mode, "text")) {
         snprintf(text + n, sizeof(text) - n, "; page %u, cursor at row %u, column %u", m.page, m.cursor_row,

@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>An IBM PC on an ESP32-S3 or ESP32-P4 board.</b><br>
-  The PC/XT (an 8088 at 4.77 MHz) and the PC/AT (an 80286 at 6 MHz, on the Tab5 also 8 and 12 MHz, with extended memory and protected mode), a CGA, Hercules, EGA or VGA card, an AdLib and a Sound Blaster, an 8087/287 coprocessor, two floppy drives and two hard disks for disk images or folders, a serial mouse, a printer port, a built-in BIOS (no ROM images needed, a real one optional), Bluetooth and USB keyboards and mice, the touch screen as a touchpad.
+  The PC/XT (an 8088 at 4.77 MHz) and the PC/AT (an 80286 at 6 MHz, on the Tab5 also 8 and 12 MHz, with extended memory and protected mode), a CGA, Hercules, EGA or VGA card (on the Tab5's PC/AT also a Video Seven VGA: Windows 3.1 at 800 x 600), an AdLib and a Sound Blaster, an 8087/287 coprocessor, two floppy drives and two hard disks for disk images or folders, a serial mouse, a printer port, a built-in BIOS (no ROM images needed, a real one optional), Bluetooth and USB keyboards and mice, the touch screen as a touchpad.
 </p>
 
 <p align="center">
@@ -52,8 +52,9 @@ the **8042** keyboard
 controller with the A20 gate, the **MC146818** clock, two 8259s and two
 8237s, the AT's hard disk controller, and up to 2 MB (MaTouch) or 15 MB
 (Tab5) of extended memory. Each has a **CGA**, a
-**Hercules** card, an **EGA** or a **VGA**, an **AdLib** and a **Sound
-Blaster**, optionally an **8087** or **287** coprocessor, a Microsoft
+**Hercules** card, an **EGA** or a **VGA** (the Tab5's PC/AT also a **Video
+Seven** VGA with 1 MB: 800 x 600 in 16 colours for Windows 3.1's Super VGA
+driver), an **AdLib** and a **Sound Blaster**, optionally an **8087** or **287** coprocessor, a Microsoft
 serial mouse on COM1 and a printer on LPT1 (whose pages land in a file on
 the card). Disk images on the microSD card go into two floppy drives and
 two hard disks; blank ones come formatted, hard disks from 10 to 128 MB; a
@@ -180,9 +181,11 @@ x86 core.
 
 Measured: every configuration each board offers runs at full speed in DOS
 and the games tried, except Wolfenstein 3D's 3D view on the MaTouch
-(83-93%). The PC/AT at 6 MHz (about 1.1 million instructions a second)
-takes 37-57% of the Tab5's second core and 68-82% of the MaTouch's (with
-the VGA too); the Tab5's 12 MHz 286 70-84%.
+(83-93%) and Windows 3.1 on the Tab5's 12 MHz 286 (97-98%). The PC/AT at
+6 MHz (about 1.1 million instructions a second) takes 37-57% of the Tab5's
+second core and 68-82% of the MaTouch's (with the VGA too; both measured
+before the 286's prefetch queue, 2026-12-19); the Tab5's 12 MHz 286 88-89%
+for the benchmark since then (70-84% before).
 
 ## Not there
 

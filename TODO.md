@@ -196,10 +196,15 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    Done 2026-12-19 (CLAUDE.md, "The 286's time"): a 6-byte queue, a
    jump's target fetched before it runs, a clock for each data transfer,
    the DRAM refresh (`pc.hz`); TOPBENCH's tests within 1-7% of the real
-   ATs' at 6, 8 and 12 MHz. Left: the Tab5's 12 MHz benchmark (the host:
-   3% more time a second of the machine's), and the ISA bus's video
-   memory (the 286 has no slow window: TOPBENCH's video test 2x fast at
-   12 MHz).
+   ATs' at 6, 8 and 12 MHz. The Tab5's 12 MHz benchmark (2026-12-22):
+   core 1 90-92% against 72-76% before (the host had said 3% more: the P4
+   pays ~50% more an instruction), Windows 3.1 at 92-95% there; the same
+   day the queue without branches and one-lookup descriptor reads, the
+   clocks unchanged: 88-89% and 97-98% (CLAUDE.md; the rest an open item). Left: that, and
+   the ISA bus's video memory (the 286 has no slow window: TOPBENCH's
+   video test 2x fast at 12 MHz; not done 2026-12-22: the 386's charge per
+   access would go into the 286's hottest path, so off the boards only,
+   and it wants TOPBENCH's runs to fit, which are on the Linux PC).
 
 3. **Profile the MaTouch during Wolfenstein 3D gameplay.** Repeat a fixed
    shareware gameplay sequence with PC speaker, AdLib and Sound Blaster output
@@ -210,7 +215,9 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    `components/ibmpc/host` with a locally supplied compatible ROM. Check POST,
    keyboard controller and disk enumeration, and compare a floppy and hard-disk
    boot with the built-in BIOS path. Record BIOS model and checksum without
-   adding the ROM to Git.
+   adding the ROM to Git. 2026-12-22: none among the user's software (the
+   Drive's PC folder is TOSEC's 2012 set alone, no firmware in its 1,826
+   files): waiting for the user's ROM.
 
 5. **800 x 600 on the boards: the Video Seven there too?** The user asked
    for 800 x 600 x 16 for Windows (2026-12-02). sdlpc's 386 has it since
@@ -224,6 +231,12 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    instructions), the boards' speed at 800 x 600 (the MaTouch's panel shows
    it one to one, the Tab5 scales it). The user's call before doing it.
    Small to medium.
+   Done for the Tab5 2026-12-22 (the user's go-ahead; CLAUDE.md, "The Video
+   Seven VGA"): SUPERVGA.DRV runs in Standard Mode on the 286; the Tab5's
+   AT has "Video 7" (1 MB, 4 MB of PSRAM with the copies), Windows 3.1 at
+   800 x 600 x 16 at 90% (before the queue's rewrite, item 2). Left: the MaTouch (8 MB
+   of PSRAM; 256 KB would do for SUPERVGA.DRV's mode 62h if the card's
+   size were a setting: the BIOS assumes 1 MB in several places).
 
 6. **An 80486, in sdlpc (none on the boards).** The user asked for it
    (2026-12-19): a 486 beside the 386 on sdlpc's Machine row, the SX-25,
@@ -342,5 +355,6 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    read-only in `~/Development/pc-dl/winnt351-2026-12-22/`; sdlemu's
    `pc-nt351` smoke test. Setup's "netcard parameters are not verifiably
    correct" for the NE2000 is gone (the same day: a remote DMA command
-   with no bytes to move sets RDC, as the DP8390 does). Left: the 286's TF
-   the same way (x86.c: `trace.S` fails there).
+   with no bytes to move sets RDC, as the DP8390 does). The 286's TF
+   traps each round of a REP too since the same day (x86.c: `trace.S`
+   0 BADs there).

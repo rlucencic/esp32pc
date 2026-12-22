@@ -16,11 +16,19 @@ typedef struct {
 
 #define VIDEO_CHANGES   64
 
-/* The Video Seven VGA (pc_config_t.svga): where the 386 is, off the boards */
+/* The Video Seven VGA (pc_config_t.svga): off the boards, and on the Tab5
+ * (its 286's 800 x 600 x 16 for Windows 3.1's SUPERVGA.DRV, esp32pc's TODO
+ * 5: 1 MB and three picture copies of it, 4 MB of PSRAM), not the MaTouch
+ */
 #if !defined(ESP_PLATFORM)
 #define PC_V7           1
 #else
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#define PC_V7           1
+#else
 #define PC_V7           0
+#endif
 #endif
 
 /* The EGA's and VGA's registers (vga.c) */

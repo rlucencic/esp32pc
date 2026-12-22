@@ -130,7 +130,9 @@ static void validate(void)
             settings.ext_kb = 0;
         }
     }
-    if (settings.video > PC_VGA) {
+    if (settings.video == VIDEO_V7 && !(HAS_V7 && settings.machine == MACHINE_AT)) {
+        settings.video = PC_VGA;
+    } else if (settings.video > VIDEO_V7) {
         settings.video = PC_CGA;
     }
 }

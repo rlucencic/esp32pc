@@ -2,7 +2,8 @@
 
 An IBM PC/XT (an 8088 at 4.77 MHz or an 8086 at 8 MHz, 256-640 KB) and
 PC/AT (an 80286 at 6 MHz, on the Tab5 also 8 and 12 MHz; 640 KB and
-extended memory, protected mode), with a CGA, Hercules, EGA or VGA card,
+extended memory, protected mode), with a CGA, Hercules, EGA or VGA card
+(the Tab5's AT also the Video Seven VGA: "The Video Seven VGA"),
 an AdLib and a Sound Blaster 2.0, an 8087/287 coprocessor (off or on), two
 floppy drives and two hard disks from images (or folders) on the SD card, a
 Microsoft mouse on COM1, a printer on LPT1 (a file on the card)
@@ -65,7 +66,7 @@ shared with the other projects: after another one, a full `flash`.
 | `sound.c` | The AdLib (an OPL2 at 388h through `../esp32emu/components/emu8950`) and the Sound Blaster 2.0's DSP 2.01 (220h, IRQ 7, DMA 1: `BLASTER=A220 I7 D1 T3`; its MIDI out to `pc_config_t.midi`) |
 | `speaker.c` | The PC speaker: each 44.1 kHz sample the share of its time the cone was pushed (port 61h bit 1 and channel 2's output, the square wave worked out), caught up when the timer or port 61h change and at the frame's end; a high pass; the BIOS's bell |
 | `video.c`, `video.h` | Timing from the card's totals, the picture copies (the part of the card's memory a picture shows), registers changed mid-picture (applied per line), drawing's lock, the presenter's line keys and the blinking's phase (the boards) |
-| `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC), off the boards the Video Seven VGA's extensions (1 MB, banks, its pointer) |
+| `cga.c`, `herc.c`, `vga.c` | The CGA; the Hercules card (MDA text, 720 x 348 graphics); the EGA and VGA (planes, their logic, register-driven drawing, the DAC), off the boards and on the Tab5 the Video Seven VGA's extensions (1 MB, banks, its pointer) |
 | `bios.c`, `bios_video.c`, `bios_vga.c`, `bios_disk.c`, `bios_kbd.c` | The built-in BIOS: the ROM (IBM's entry points, tables, the 8x8 font), POST, INT 10h (CGA/MDA, and the EGA's and VGA's with their video ROM at C0000h; the Video Seven's modes, AH=6Fh and VESA's 4Fh), 13h, 14h, 15h, 09h/16h and the rest; a real BIOS's option ROMs |
 | `disk.c` | Floppy and hard disk images, blank formatted ones |
 | `folder.c` | A folder on the SD card as a read-only FAT16 hard disk, its sectors made up as they're read |
@@ -368,8 +369,28 @@ Checked: the 8088's, 8086's and 286's suites as before (0, 0, 17 of
 desktop, sdlpc's smoke tests on the Pi (Windows 3.0 in Standard Mode on
 the 286). The cost (the host, the benchmark floppy at 12 MHz): each
 instruction ~25% more host time, 19% fewer instructions a second of the
-machine's time, so 3% more host time for it (6 MHz: 2.6%). Not yet
-measured on the boards (the Tab5's 12 MHz benchmark was core 1 72-76%).
+machine's time, so 3% more host time for it (6 MHz: 2.6%). On the Tab5
+(2026-12-22, its first firmware since): the 12 MHz benchmark at 100%
+with core 1 at 90-92% (72-76% before), 1.84 million instructions a
+second (2.27): each instruction ~50% more of the P4's time, twice the
+host's share; `queue_time()` alone ~20% of core 1 (the console's samples
+mapped to inlined lines by addr2line -i), the rest in `execute()`'s
+bookkeeping. Windows 3.1 idling at 12 MHz runs at 92-95% (core 1 100%;
+800 x 600 on the Video Seven 90%). Then, the same day: `queue_time()`
+without branches (masks; its short-of-bytes test goes either way by the
+instruction, which the P4 mispredicted, and its usual case had been laid
+out of line) and `read_desc_at()` through one look at the page table
+(Windows' Standard Mode loads a segment at every far call): the
+benchmark's core 1 88-89%, Windows 3.1's idle 97-98%. The clocks the same
+to the last: SingleStepTests' `-t` output, and host runs with `time()`
+pinned compared byte for byte (the PC's memory, the disk, the picture:
+the benchmark at 6 and 12 MHz, Windows 3.0 and 3.1, OS/2 1.1, `pm`,
+`pm89`, `fdc`, `queue`, the XT and the 386); both rewritten formulas also
+against the old over every input in range (24.5 million). Fewer
+instructions still (2 x xfer and 6 x xfer kept, one formula for the
+queue's end) bought nothing on the board; `seg_window()`'s walk cut to the
+limits with more of the base in its hash cost more (3.4 -> 4.1%), reverted.
+Not yet: the MaTouch's 6 MHz (68% before).
 
 ## The 386 (TODO 1, under way)
 
@@ -641,7 +662,7 @@ instructions, SIB, 66h and 67h), the interrupts' handlers through the IDT
 in protected mode and V86. Checked against Windows 3.1 (WIN386's ring 0
 code at 0028:80005CC2 with paging, a DOS box in V86).
 
-## The Video Seven VGA (sdlpc's 386)
+## The Video Seven VGA (sdlpc's 386; the Tab5's AT since 2026-12-22)
 
 The user's choice for the 386's Super VGA (2026-12-04): a Video Seven VGA
 with 1 MB, whose drivers are on Windows 3.1's own disks (V7VGA.DRV: 640 x
@@ -713,6 +734,26 @@ and in Standard Mode at 1024 x 768, the pointer followed to the corner, a
 full-screen DOS box (DIR) and back; SUPERVGA.DRV at 800 x 600 x 16; sdlpc
 headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
 `~/Development/pc-dl/win31-2026-12-03/win31-v7.hdd`.
+
+On the Tab5 (2026-12-22, TODO 5, the user's request for 800 x 600 on the
+boards): `PC_V7` there too (`video.h`, `CONFIG_IDF_TARGET_ESP32P4`), the
+AT's Video row a fifth button, "Video 7" (`settings.h`'s `VIDEO_V7`,
+`HAS_V7`; a saved Video 7 on another machine or board falls back to the
+VGA); not the MaTouch (8 MB of PSRAM: the card's 1 MB and three picture
+copies of it take 4 MB, which stay allocated after going back to the VGA
+until the board restarts). V7VGA.DRV needs a 386, so on the 286 it's
+Windows 3.1's SUPERVGA.DRV, which runs in Standard Mode (found on the host
+first: 12 MHz, `PC_VIDEO=v7`): 800 x 600 x 16 in the card's mode 62h.
+SUPERVGA.DRV isn't on `WIN31.hdd` (Setup copies only the chosen driver):
+expanded from `SUPERVGA.DR_` on Windows 3.1's Disk 2 (TOSEC's set; an SZDD
+file: a few lines of Python, the LZSS window of spaces at 4080) into a
+copy of it with SYSTEM.INI's `display.drv=supervga.drv` (and its
+description "Super VGA (800x600, 16 colors)"): `WIN31SVGA.hdd` on the
+Tab5's card. Checked there: Program Manager, the Window menu, Solitaire,
+Exit Windows; the panel shows 960 x 720, centred; 3613 KB free as with
+the VGA; 90% of real time before the queue's rewrite the same day (core 1
+100%, as the VGA's 92-95% then: "The 286's time"; not measured again);
+PSRAM 10.4 -> 6.2 MB free.
 
 ## The CD-ROM (sdlpc's, 2026-12-21)
 
@@ -993,8 +1034,9 @@ would, near enough): now TF ends the run after each round
 "Processor: 80386-D1". `host/tests/trace.S` checks REP MOVSB, ES: REP
 MOVSW (IP back on the prefix), REPE CMPSB ending on a mismatch and REP
 STOSB with CX 0: 0 BADs on the 386 and 486, 11 without the change. The
-286's loop (x86.c) still runs REPs whole under TF (11 BADs): real 286s
-trap each round too; not changed (no program here needs it).
+286 traps each round too since the same day (x86.c's `string_op()`, and
+no bulk move under TF): `trace.S` 0 BADs there, 11 before; the 8088 and
+8086 still run a REP whole under TF.
 
 SP5: `SP5_351I.EXE` (a PKZIP self-extractor) copied onto C: by mtools with
 NT shut down; it must be unpacked with `-d` (its NTAS and WINNT folders:
@@ -1102,9 +1144,9 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
   banks; VESA 105h through twelve windows with INT 10h's diagonal; 800 x 600
   x 16; VESA 104h (1024 x 768 x 16, its lines past 512 through window 1);
   the values in 132 x 25 text, the BADs in mode 3: 19 checks, `PC_MHZ=33`
-  for the pictures complete at the keys), `trace` (`PC_CPU=386` or a 486:
-  TF through REP MOVSB, ES: REP MOVSW, REPE CMPSB and REP STOSB with CX
-  0, a trap each round with CX and IP; the 286 fails it). They run on the
+  for the pictures complete at the keys), `trace` (the AT's 286,
+  `PC_CPU=386` or a 486: TF through REP MOVSB, ES: REP MOVSW, REPE CMPSB
+  and REP STOSB with CX 0, a trap each round with CX and IP). They run on the
   boards too (upload, insert, `r`; not `v7`).
 - **Disk images of files**: `node pcfiles.js` through a small wrapper
   (walk a folder into `{path, data, date}`, `pack()`) makes the web page's
@@ -1494,7 +1536,11 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
   like the Sound Blaster change under test (2026-12-03). Compare builds
   with `time()` pinned: an `LD_PRELOAD` shim (`time_t time(time_t *t)`
   returning a constant, `gcc -shared -fPIC`); then the same build gives
-  the same pictures and sound every time.
+  the same pictures and sound every time. On macOS (2026-12-22): a dylib
+  with a `__DATA,__interpose` entry for `time`, through
+  `DYLD_INSERT_LIBRARIES` set on the command itself, not through
+  `/usr/bin/env` (a SIP binary: macOS drops `DYLD_*` for it, and the first
+  "pinned" runs weren't); `PC_DUMP_RAM`'s memory then the same to the byte.
 - **Windows 3.0 leaves the cursor the CGA's way**: on its way out it sets
   mode 3 and then INT 10h AH=01h CX=0607h, the CGA's underline, counting
   on the VGA BIOS's cursor emulation to move it to the cell's bottom. Our
@@ -1558,6 +1604,17 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
   once.
 
 ## Open items (the phases in docs/architecture.md)
+
+- **The 286's queue costs the Tab5's 12 MHz** (found 2026-12-22, "The
+  286's time"): Windows 3.1 idles at 97-98% there (92-95% before the same
+  day's work), core 1 at 100%; the benchmark's core 1 88-89% (72-76%
+  before 2026-12-19). What's left: each data access's `busy` count (a
+  load, an add and a store; deferring its wait states would need them
+  committed before every I/O access, fault and budget check), protected
+  mode's segment loads (~20% of Windows' idle: `pm_return`, `set_seg`,
+  `seg_window`, `read_desc_at`). Any change must keep the clocks (`ssts -t`,
+  host runs with `time()` pinned compared byte for byte). The MaTouch's
+  6 MHz not measured since.
 
 - **The benchmark floppy freezes the MaTouch** (found 2026-12-04, the
   firmware before the 386's work too): booting `tools/bench.sh`'s floppy
