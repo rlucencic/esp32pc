@@ -1636,11 +1636,20 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
 
 ## Open items (the phases in docs/architecture.md)
 
-- **Windows 3.1 leaves the Tab5's 12 MHz no headroom** (2026-12-22, "The
-  286's time"): its idle runs at 100% once settled, core 1 at ~99%; a
-  heavier Windows load (GDI drawing through the VGA's planar callbacks)
-  may fall below real time, not measured. The benchmark's core 1 88-89%
-  (72-76% before the queue, 2026-12-19). What's left: each data access's `busy` count (a
+- **Windows 3.1 drawing falls below real time on the Tab5's 12 MHz**
+  (2026-12-22, "The 286's time"): its idle runs at 100% once settled,
+  core 1 at ~99%. Drawing all the time it doesn't keep up: Control
+  Panel's Desktop, Mystify's Test (lines through VGA.DRV, the VGA's
+  planar callbacks) 79% (70-85, 30 readings, core 1 100%), Flying Windows
+  (bitmaps) 95-97% (core 1 100%, core 0 71-79% drawing the panel). At 8
+  MHz Mystify runs at 99.7% (96-102, core 1 95%). Mystify's profile at
+  12 MHz: the bookkeeping after every instruction ~30% of core 1
+  (`queue_time()` 14%, `execute()`, `run_body()`), the VGA's callbacks
+  ~9% (`mem_write`, `mem_read`, `remap()` at each graphics register
+  write, `out`), segment loads ~8%: 27% less work would take another
+  interpreter (threaded dispatch, a translator), not tuning. The
+  benchmark's core 1 88-89% (72-76% before the queue, 2026-12-19).
+  What's left: each data access's `busy` count (a
   load, an add and a store; deferring its wait states would need them
   committed before every I/O access, fault and budget check), protected
   mode's segment loads (~20% of Windows' idle: `pm_return`, `set_seg`,

@@ -182,7 +182,9 @@ x86 core.
 Measured: every configuration each board offers runs at full speed in DOS
 and the games tried, except Wolfenstein 3D's 3D view on the MaTouch
 (83-93%); Windows 3.1 on the Tab5's 12 MHz 286 runs at full speed with
-none of the core to spare (its idle at 100%, core 1 ~99%). The PC/AT at
+none of the core to spare (its idle at 100%, core 1 ~99%), and drawing
+all the time below it (the Mystify screen saver ~80%, Flying Windows
+95-97%; Mystify at full speed at 8 MHz). The PC/AT at
 6 MHz (about 1.1 million instructions a second) takes 37-57% of the Tab5's
 second core and 68-82% of the MaTouch's (with the VGA too; both measured
 before the 286's prefetch queue, 2026-12-19); the Tab5's 12 MHz 286 88-89%
