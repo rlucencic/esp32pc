@@ -217,6 +217,14 @@ static void command(uint8_t v)
     } else if (rd == 3) {                   /* send packet: the frame at BNRY by remote read */
         ne.rsar = ne.crda = (uint16_t)(ne.bnry << 8);
         ne.rbcr = (uint16_t)(mem_read((uint16_t)(ne.crda + 2)) | mem_read((uint16_t)(ne.crda + 3)) << 8);
+    } else if (rd >= 4 && ne.rbcr == 0 && !(v & CR_STP)) {
+        /* "Abort/complete remote DMA" with no bytes left completes it: RDC.
+         * Windows NT 3.51's NE2000 check (MSNCDET) clears the byte count,
+         * unmasks every interrupt and writes 22h, its IRQ trapped, and
+         * without an interrupt Setup said "The current netcard parameters
+         * are not verifiably correct"; Linux's ne.c acknowledges RDC after
+         * writing 22h, before its own transfers, for the same reason */
+        ne.isr |= ISR_RDC;
     }
     if ((v & CR_TXP) && (ne.cr & CR_STA)) {
         ne.cr |= CR_TXP;

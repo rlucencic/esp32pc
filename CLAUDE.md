@@ -794,7 +794,8 @@ and 486; present while `pc_config_t.net_send` is set). 300h-30Fh the
 DP8390's registers in its three pages, 310h-317h the data port (remote
 DMA; the address PROM at 0000h-001Fh with each byte twice and "WW" at 1Ch,
 as NE2000s have it), 318h-31Fh the reset port. Transmits and remote DMA
-finish at once (ISR's PTX, RDC); frames come into the ring between PSTART
+finish at once (ISR's PTX, RDC; a remote DMA command with no bytes to move
+too, which NT 3.51's Setup counts on: "Windows NT 3.51"); frames come into the ring between PSTART
 and PSTOP behind the 4-byte header (status, next page, length; padded to
 60 bytes), filtered by the station address, broadcast, the multicast hash
 (the CRC's top 6 bits into MAR) and promiscuous mode; a full ring keeps
@@ -863,8 +864,8 @@ the 286 and 486, OS/2 1.1 to Presentation Manager, sdlpc's PC smoke tests
 Set up from archive.org's `windows-98-se_202109` ISO (MD5 7c32b76e...; in
 `~/Development/pc-dl/win98se-2026-12-21/`, not in git) on the DX2-66 with
 63 MB and the Video Seven: a blank 504 MB disk with MS-DOS 6.22, UDVD2 and
-SHSUCDX, then `D:\WIN98\SETUP /NM` (Setup says the DX2-66 is under its 66
-MHz; `/NM` skips that check, its timing loop not looked into yet). Three
+SHSUCDX, then `D:\WIN98\SETUP /NM` (Setup said the DX2-66 was under its 66
+MHz; `/NM` skips that check; since 2026-12-22 not needed: below). Three
 things stood in the way: the PIC's alias at 22h/23h (Setup took no key),
 FAT16 above 256 MB (`pc_hd_create()` kept 4 KB clusters there, too many
 for FAT16; now MS-DOS FORMAT's: 2 KB to 128 MB, 4 KB to 256, 8 KB to 512;
@@ -877,6 +878,58 @@ box), Start-menu Restart and Shut Down ("It's now safe to turn off your
 computer"). `WIN98.hdd` in `~/sdlemu/pc` (Network on), sdlemu's
 `pc-win98` smoke test (Microsoft Networking's logon, winipcfg's NE2000).
 Not yet: Internet Explorer against a page, sound.
+
+**A: and B: in MS-DOS compatibility mode** (2026-12-22, the user's
+request; Windows 95 OSR 2.5's older HSFLOP had them in protected mode all
+along): Performance "Drive A/B is using MS-DOS compatibility mode file
+system", IOS.LOG "Unit number 00/01 going through real mode drivers",
+HSFLOP.PDR loaded and inited (BOOTLOG.TXT through the startup menu's
+Logged: hold Ctrl from power-on; MSDOS.SYS's BootLog=1 wrote none) but no
+floppy under Disk drives. Found by disassembling HSFLOP.PDR (4.10.2222;
+an LE loader applying its fixups, `CD 20` VxDCalls named) and tracing it
+in a copy of `host_main.c` (its trap handler found by its bytes, then its
+globals printed at its decision points). HSFLOP learns which BIOS unit is
+which of its drives from IOS's probe: AH=03 (one sector at 0/0/1) to the
+INT 13h vector for each unit in V86 mode while it traps 3F2h; its handler
+takes a digital output register write with a motor bit (`test al, F0h`) as
+the drive's, keeps it, puts SS:SP back and IRETs, so nothing is written;
+other writes it does itself. Our BIOS wrote no port for a diskette
+request, and its first boot cached "no unit has a drive" in the registry
+(`HKLM\Config\0001\Enum\ROOT\*PNP0700\0000`: `cdrvs`, `cIOSFlop`,
+`DRV1`; with them it skips its own detection, takes the IOS units over as
+drives of unknown motor, FFh, and one probe matched both). Now, as IBM's
+AT BIOS: INT 13h is the fixed disks' service, sending a diskette request
+(DL below 80h) on through INT 40h (F000:EC59, the diskette service;
+HSFLOP hooks INT 40h, the XTIDE Universal BIOS's sources say so too) with
+RETF 2; INT 40h turns the drive's motor on for a read, write, verify or
+format of A: or B: (3F2h: 0Ch, the drive, its motor bit; nothing for a
+drive that isn't there), 40:3Fh and 40:40h kept, INT 08h turning the
+motors off 2 s on by OUT (CF from the tick); POST leaves the controller
+out of reset (DOR 0Ch), its four ready-change interrupts sensed, SPECIFY
+DFh 02h. With the cache deleted (regedit) and a restart: "File System:
+32-bit ... configured for optimal performance"; in a DOS box DIR, TYPE and
+COPY on A: (the copy byte for byte on the host, `fsck_msdos` clean on
+both images), disks changed while it runs. `WIN98.hdd` is that disk now
+(`WIN98-before-floppy.hdd` the one before). A Windows 98 set up afresh
+caches the right table at its first boot.
+
+**Setup's 66 MHz check** (2026-12-22): `W98SETUP.BIN` (in `win98\` on the
+CD) times 4,000 rounds of five `IDIV EBX` and a `LOOP` against PIT channel
+2 (gated through port 61h, mode 0), ten times, less ten empty runs, and
+divides the clocks it expects a round by the microseconds: (5 x IDIV +
+LOOP) x 4,000 / us. Its clocks by CPU class: 46 and 7 for anything not a
+Cyrix (237 a round; ours takes 222: 70 MHz), but 40 and 8 for a class it
+reads from a Cyrix's DIR0 (22h/23h, C0h-C3h). Whether it's a Cyrix it asks
+by the 5/2 test (`xor ax,ax`, `sahf`, `mov ax,5`, `mov bl,2`, `div bl`,
+`lahf`, AH 2: the flags untouched), and our DIV left them untouched: DIR0
+read FFh (no such ports on our 486) and FFh is its class 1, 208 clocks a
+round, 66 x 208 / 222 = 62 MHz, "Windows 98 requires a computer with a
+66MHz or faster processor" (the same message on the build before, on the
+same fresh disk). DIV now leaves the 386EX's flags (esp32emu's CLAUDE.md,
+the x86 entry): Setup went on into its wizard without `/NM`. Found by
+the message's string in W98SETUP.BIN (the PRECOPY cabinets are LZX,
+multivolume: 7-Zip reads them), its port 61h/42h code, and the
+SingleStepTests' 386EX DIV files fitted by a script.
 
 ## Windows NT 4.0 (sdlpc's 486, 2026-12-22)
 
@@ -953,11 +1006,19 @@ gateway 192.0.2.2, DNS 192.0.2.3; `ping` of the gateway 4 of 4; Shutdown
 NT 4.0), Administrator with no password.
 
 Setup's NE2000 page said "The current netcard parameters are not
-verifiably correct ... Use them anyway?" (OK: the driver works). MSNCDET's
-NE2000 verify (its family 5's at 76E03A6B) checks the ports, sets an
-interrupt trap on the IRQ through NETDTECT.SYS and resets and starts the
-card without making it interrupt; which of its checks failed wasn't
-found.
+verifiably correct ... Use them anyway?" (OK: the driver works) till the
+same day's fix. MSNCDET's NE2000 verify (its family 5's at 76E03A6B)
+checks the ports, sets an interrupt trap on the IRQ through NETDTECT.SYS,
+clears the remote byte count, unmasks every interrupt (IMR FFh), writes
+22h to the command register (start, abort/complete remote DMA) and asks
+the trap what came: 0 nothing, 1 one interrupt, 2 several, 3 the IRQ not
+free; only 1 and 2 verify it. A real DP8390 completes a remote DMA with no
+bytes left at once (ISR's RDC, an interrupt); ours set RDC only after a
+transfer's last byte, so nothing came. Now that command sets RDC
+(`ne2000.c`'s `command()`; Linux's ne.c acknowledges RDC after the same
+write). Checked: Setup's GUI part run again from a copy of the disk after
+its text mode, the NE2000 page (IRQ 3, 300h) went on to "Setup is
+installing the network card..." and the protocols, no message.
 
 Components added afterwards (the user's request, the same day; the CD is
 D: through NT's own ATAPI.SYS, the source `D:\I386`): Express Setup had
@@ -988,8 +1049,7 @@ Seven fixes cover NT 3.51's driver.
 `WINNT351.hdd` in `~/sdlemu/pc` (Machine 386, Video 7, 640 KB + 31 MB,
 Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
 `WINNT351-vga.hdd` the one before, with the VGA driver), sdlemu's
-`pc-nt351` smoke test (as `pc-nt4`, on the 386). Not yet: the netcard
-message.
+`pc-nt351` smoke test (as `pc-nt4`, on the 386).
 
 ## Testing
 
@@ -1281,6 +1341,16 @@ message.
 
 ## Lessons (each one cost a debugging session)
 
+- **A driver that watches the BIOS needs the BIOS to do what a real one
+  does at the ports** (2026-12-22): Windows 98's HSFLOP.PDR maps BIOS
+  units to its drives by the motor bit the BIOS writes to 3F2h during a
+  trapped INT 13h write, and through INT 40h, as IBM's AT BIOS routes
+  diskette requests; ours wrote no port and served them in INT 13h, so A:
+  and B: stayed in MS-DOS compatibility mode. Guessing (the register
+  written without the motor bit, the routing alone) changed nothing; its
+  disassembly and a trace of its globals named the rule. And Windows
+  caches what it found: a fix may need the cache deleted on an existing
+  install (HSFLOP's `cdrvs` under the controller's Config key).
 - **A CPU's stepping is in what it does, not only in what it reports**
   (2026-12-22): Windows NT 3.51's Setup refused our 386 as a B1 ("an old
   revision on which Windows NT cannot run"): it single-steps REP MOVSB

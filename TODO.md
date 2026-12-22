@@ -278,8 +278,12 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      (CLAUDE.md, "The 386": memory past 16 MB; INT 15h E801h and E820h).
    - Done 2026-12-21: Windows 98 SE on the 486 with 64 MB (its CD and key:
      the user's; CLAUDE.md, "Windows 98 SE"): Setup with `/NM` (its 66 MHz
-     check measures the DX2-66 slower: not looked into), the NE2000 with
+     check took the 486 for a Cyrix: DIV's flags, fixed 2026-12-22, `/NM`
+     no longer needed), the NE2000 with
      DHCP and ping, restart and shutdown (POST's vector table, the lessons).
+     A: and B: out of MS-DOS compatibility mode since 2026-12-22 (the
+     BIOS's diskette service at INT 40h turning the motor on, as HSFLOP's
+     probe wants: CLAUDE.md, "Windows 98 SE").
    - Audio CDs (CUE/BIN); the NE2000 on the boards.
 8. **Windows NT 4.0 on the 486 (sdlpc's; none on the boards).** The user's
    request (2026-12-21): try Windows NT 4.0 from archive.org's
@@ -336,6 +340,7 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    user's wish), SP5 (`SP5_351I -d`: its folders), winver "Version 3.51
    (Build 1057: Service Pack 5)", 32,184 KB, "80386-D1". The media
    read-only in `~/Development/pc-dl/winnt351-2026-12-22/`; sdlemu's
-   `pc-nt351` smoke test. Left: Setup's "netcard parameters are not
-   verifiably correct" for the NE2000 (not explained); the 286's TF the same way (x86.c: `trace.S`
-   fails there).
+   `pc-nt351` smoke test. Setup's "netcard parameters are not verifiably
+   correct" for the NE2000 is gone (the same day: a remote DMA command
+   with no bytes to move sets RDC, as the DP8390 does). Left: the 286's TF
+   the same way (x86.c: `trace.S` fails there).

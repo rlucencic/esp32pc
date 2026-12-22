@@ -24,7 +24,7 @@
 /* Where the handlers' bodies go: past the IBM entry points' jumps */
 static uint16_t s_body;
 static bool s_told_no_boot;
-static uint16_t s_at_irq, s_at_int70, s_at_int71, s_at_int75;     /* the AT's handlers */
+static uint16_t s_at_irq, s_at_int70, s_at_int71, s_at_int75, s_at_int13;  /* the AT's handlers */
 static bool s_waiting;              /* INT 15h AH=86h */
 static uint64_t s_wait_until;
 
@@ -193,9 +193,13 @@ void bios_init(void)
     put(A_NMI, iret, 1);
     put(A_IRET, iret, 1);
 
-    /* INT 08: the tick, then the program's INT 1C, then the EOI */
+    /* INT 08: the tick (CF: the diskette motors' time ran out, so off they
+     * go through the digital output register, as a real BIOS turns them
+     * off), then the program's INT 1C, then the EOI */
     static const uint8_t int08[] = {
-        0xFB, 0x50, TRAP(0x08), 0xCD, 0x1C, 0xFA, 0xB0, 0x20, 0xE6, 0x20, 0x58, 0xCF,
+        0xFB, 0x50, TRAP(0x08),
+        0x73, 0x08, 0x52, 0xBA, 0xF2, 0x03, 0xB0, 0x0C, 0xEE, 0x5A,    /* JNC; MOV DX, 3F2h; OUT 0Ch */
+        0xCD, 0x1C, 0xFA, 0xB0, 0x20, 0xE6, 0x20, 0x58, 0xCF,
     };
     put(A_INT08, int08, sizeof(int08));
     /* INT 09: the scan code; the XT's keyboard is cleared through port 61h */
@@ -225,19 +229,36 @@ void bios_init(void)
     entry(A_INT11, int11, sizeof(int11));
     static const uint8_t int12[] = { TRAP(0x12), 0xCF };
     entry(A_INT12, int12, sizeof(int12));
-    /* The AT's: a hard disk's request first writes the task file (1F2h-1F6h:
+    /* The AT's, as IBM's: INT 13h the fixed disks' service, which sends a
+     * diskette's request (DL below 80h) on through INT 40h and returns its
+     * flags (RETF 2); INT 40h the diskette service at EC59h. Windows 98's
+     * HSFLOP.PDR hooks INT 40h and checks that a diskette request through
+     * INT 13h reaches it: served in INT 13h itself, it left A: and B: to
+     * the BIOS in MS-DOS compatibility mode (IOS.LOG "Unit number 00 going
+     * through real mode drivers"; the XTIDE Universal BIOS has the same
+     * note). A hard disk's request first writes the task file (1F2h-1F6h:
      * count, sector, cylinder, drive and head from AL, CX and DX) by OUT, as
      * a real BIOS does before its command; the service then reads the image
      * (no command is written: the controller stays idle). Windows 95's IOS
      * checks that the BIOS drives that controller: it sends a read through
      * the BIOS in V86 mode while ESDI_506 traps 1F0h-1F7h, and without a
      * register written ("ESDI trap handler not called", IOS.LOG) it left C:
-     * to the BIOS, in MS-DOS compatibility mode. 8088 code (the XT has none
-     * of this, but the stub stays plain). */
+     * to the BIOS, in MS-DOS compatibility mode. A diskette's request for
+     * A: or B: writes the floppy controller's digital output register (3F2h:
+     * the drive in DL selected, DMA and interrupts on, and for a read,
+     * write, verify or format its motor on, as a real BIOS starts one;
+     * the service keeps 40:3Fh and 40:40h, INT 08h turns it off 2 s on).
+     * HSFLOP.PDR again: IOS writes sector 1 of drives 0-7 through the BIOS in
+     * V86 mode while HSFLOP traps 3F2h, whose handler takes a write with a
+     * motor bit for the drive's own and unwinds the BIOS's call (so nothing
+     * is written); without one A: and B: stayed the BIOS's. 8088 code (the
+     * XT has none of this, but the stubs stay plain). */
     static const uint8_t int13_at[] = {
         0xFB,                               /* STI */
         0x80, 0xFA, 0x80,                   /* CMP DL, 80h */
-        0x72, 0x2F,                         /* JB the trap */
+        0x73, 0x05,                         /* JAE the fixed disk's */
+        0xCD, 0x40,                         /* INT 40h: the diskette's */
+        0xCA, 0x02, 0x00,                   /* RETF 2: its flags */
         0x50, 0x52,                         /* PUSH AX, PUSH DX */
         0xBA, 0xF2, 0x01,                   /* MOV DX, 1F2h */
         0xEE,                               /* OUT DX, AL: the count */
@@ -257,9 +278,28 @@ void bios_init(void)
         0x5A, 0x58,                         /* POP DX, POP AX */
         TRAP(0x13), 0xCF,                   /* the service, IRET */
     };
+    static const uint8_t int40_at[] = {
+        0xFB,                               /* STI */
+        0x50, 0x51, 0x52,                   /* PUSH AX, PUSH CX, PUSH DX */
+        0x80, 0xFA, 0x02,                   /* CMP DL, 2 */
+        0x73, 0x1A,                         /* JAE the end: no such drive */
+        0x88, 0xD1, 0x88, 0xD0, 0x0C, 0x0C, /* MOV CL, DL; MOV AL, DL; OR AL, 0Ch */
+        0x80, 0xFC, 0x02,                   /* CMP AH, 2 */
+        0x72, 0x0B,                         /* JB: no motor */
+        0x80, 0xFC, 0x05,                   /* CMP AH, 5 */
+        0x77, 0x06,                         /* JA: no motor */
+        0xB4, 0x10, 0xD2, 0xE4, 0x08, 0xE0, /* MOV AH, 10h; SHL AH, CL; OR AL, AH: its motor */
+        0xBA, 0xF2, 0x03,                   /* MOV DX, 3F2h */
+        0xEE,                               /* OUT DX, AL */
+        0x5A, 0x59, 0x58,                   /* POP DX, POP CX, POP AX */
+        TRAP(0x13), 0xCF,                   /* the service, IRET */
+    };
     static const uint8_t int13[] = { 0xFB, TRAP(0x13), 0xCF };
     if (pc.cfg.board == PC_AT) {
-        entry(A_INT13, int13_at, sizeof(int13_at));
+        entry(A_INT13, int40_at, sizeof(int40_at));
+        s_at_int13 = s_body;
+        put(s_body, int13_at, sizeof(int13_at));
+        s_body = (uint16_t)(s_body + sizeof(int13_at));
     } else {
         entry(A_INT13, int13, sizeof(int13));
     }
@@ -475,7 +515,7 @@ static void post(x86_t *c)
     set_vector(0x10, 0xF000, A_INT10);
     set_vector(0x11, 0xF000, A_INT11);
     set_vector(0x12, 0xF000, A_INT12);
-    set_vector(0x13, 0xF000, A_INT13);
+    set_vector(0x13, 0xF000, at ? s_at_int13 : A_INT13);   /* (the AT's: the fixed disks', then INT 40h) */
     set_vector(0x14, 0xF000, A_INT14);
     set_vector(0x15, 0xF000, A_INT15);
     set_vector(0x16, 0xF000, A_INT16);
@@ -538,6 +578,7 @@ static void post(x86_t *c)
     set_bda16(0x6C, (uint16_t)ticks);
     set_bda16(0x6E, (uint16_t)(ticks >> 16));
     bios_disk_init();
+    fdc_post();
 
     /* The interrupt controller, the timer, the keyboard */
     if (at) {
@@ -978,9 +1019,11 @@ static void int15(x86_t *c)
     }
 }
 
-/* INT 08h's part: the tick count, midnight, the diskette motor's time */
-static void tick(void)
+/* INT 08h's part: the tick count, midnight, the diskette motor's time (CF:
+ * it ran out, the stub turns the motors off) */
+static void tick(x86_t *c)
 {
+    bool off = false;
     uint32_t t = (uint32_t)bda16(0x6C) | (uint32_t)bda16(0x6E) << 16;
     if (++t >= 0x1800B0) {
         t = 0;
@@ -990,7 +1033,9 @@ static void tick(void)
     set_bda16(0x6E, (uint16_t)(t >> 16));
     if (*bda(0x40) && --*bda(0x40) == 0) {
         *bda(0x3F) &= 0xF0;         /* the motors off */
+        off = true;
     }
+    live_cf(c, off);
 }
 
 /* ---- The trap ---- */
@@ -1001,7 +1046,7 @@ void bios_trap(void *ctx, x86_t *c, uint8_t n)
     switch (n) {
     case 0x00: post(c); break;
     case 0x05: print_screen(c); break;
-    case 0x08: tick(); break;
+    case 0x08: tick(c); break;
     case 0x09: bios_int09(c); break;
     case 0x10:
         if (pc.cfg.video == PC_EGA || pc.cfg.video == PC_VGA) {

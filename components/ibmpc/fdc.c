@@ -102,6 +102,26 @@ static void seek(int drive)
     }
 }
 
+/* As a real BIOS's POST leaves the controller: out of reset with DMA and
+ * interrupts on (the digital output register 0Ch; it was held in reset,
+ * 00h, till a program wrote it), the four drives' ready-change interrupts
+ * sensed, SPECIFY's step rate and head times as IBM's AT BIOS sets them
+ */
+void fdc_post(void)
+{
+    fdc_out(0x3F2, 0x08);
+    fdc_out(0x3F2, 0x0C);
+    for (int d = 0; d < 4; d++) {
+        upd765_write(0x08);
+        while (upd765_status() & 0x40) {
+            upd765_read();
+        }
+    }
+    upd765_write(0x03);
+    upd765_write(0xDF);
+    upd765_write(0x02);
+}
+
 uint64_t fdc_next_event(void)
 {
     return s_irq_at;

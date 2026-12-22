@@ -116,6 +116,16 @@ static bool transfer(x86_t *c, int n, uint32_t lba, uint32_t count, bool write)
 
 bool pc_log_int13;
 
+/* The AT's diskette motor, which the stub turned on: on in 40:3Fh, off
+ * again 2 s on (40:40h counted down by INT 08h) */
+static void motor(uint8_t dl)
+{
+    if (pc.cfg.board == PC_AT && dl < PC_FLOPPIES) {
+        *bda(0x3F) = (uint8_t)((*bda(0x3F) & 0xF0) | (1u << dl));
+        *bda(0x40) = 37;
+    }
+}
+
 void bios_int13(x86_t *c)
 {
     uint8_t ah = R_AH(c), dl = R_DL(c);
@@ -148,6 +158,7 @@ void bios_int13(x86_t *c)
     case 0x02:                      /* read */
     case 0x03:                      /* write */
     case 0x04: {                    /* verify */
+        motor(dl);
         uint32_t count = R_AL(c);
         if (!d || !d->present) {
             R_AL(c) = 0;
@@ -174,6 +185,7 @@ void bios_int13(x86_t *c)
         return;
     }
     case 0x05: {                    /* format a track: its sectors filled */
+        motor(dl);
         if (!d || !d->present) {
             finish(c, dl, hard ? 0x01 : 0x80);
             return;
