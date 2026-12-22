@@ -850,8 +850,9 @@ desktop at 1024 x 768 x 256 (Display Properties finds "Video Seven
 VRAM/VRAM II/1024i"), the NE2000 as "Novell 2000 Adapter" (winipcfg:
 192.0.2.15 by DHCP, gateway 192.0.2.2; PING of the gateway 4 of 4 in a DOS
 box), Start-menu Restart and Shut Down ("It's now safe to turn off your
-computer"). `WIN98.hdd` in `~/sdlemu/pc` (Network on). Not yet: a smoke
-test, Internet Explorer against a page, sound.
+computer"). `WIN98.hdd` in `~/sdlemu/pc` (Network on), sdlemu's
+`pc-win98` smoke test (Microsoft Networking's logon, winipcfg's NE2000).
+Not yet: Internet Explorer against a page, sound.
 
 ## Windows NT 4.0 (sdlpc's 486, 2026-12-22)
 
@@ -886,8 +887,9 @@ NT takes Ctrl+Alt+Del only held: the console's `K 1d 1`, `K 38 1`,
 a Mac's keyboard Control+Option+Fn+Delete (Delete alone is Backspace).
 
 `WINNT4.hdd` in `~/sdlemu/pc` (Video 7, Network on; `WINNT4-vga.hdd` the
-earlier one with the VGA driver). Not yet: a smoke test, Internet
-Explorer against a page.
+earlier one with the VGA driver), sdlemu's `pc-nt4` smoke test (logged
+on at 1024 x 768 x 256, ipconfig's DHCP address; with a CD in the drive,
+else ATAPI.SYS fails to start). Not yet: Internet Explorer against a page.
 
 ## Windows NT 3.51 (sdlpc's 386DX-33, 2026-12-22)
 
@@ -961,8 +963,9 @@ Seven fixes cover NT 3.51's driver.
 
 `WINNT351.hdd` in `~/sdlemu/pc` (Machine 386, Video 7, 640 KB + 31 MB,
 Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
-`WINNT351-vga.hdd` the one before, with the VGA driver).
-Not yet: a smoke test, the netcard message.
+`WINNT351-vga.hdd` the one before, with the VGA driver), sdlemu's
+`pc-nt351` smoke test (as `pc-nt4`, on the 386). Not yet: the netcard
+message.
 
 ## Testing
 

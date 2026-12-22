@@ -296,8 +296,8 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    installed it with no emulator change; the Video Seven needed four for
    1024 x 768 x 256 (the chip 7152h and the board word, the extensions left
    open after the card's modes, the split banks' planar units, the mode
-   set's reset); the NE2000 by DHCP, the gateway pinged. Left: a smoke
-   test.
+   set's reset); the NE2000 by DHCP, the gateway pinged. sdlemu's
+   `pc-nt4` smoke test since the same day.
 9. **Windows NT 3.51 on the 386DX (sdlpc's; none on the boards).** The
    user's request (2026-12-22), as given:
 
@@ -333,7 +333,7 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    /B` from MS-DOS, the NE2000 by DHCP as with the other Windows (the
    user's wish), SP5 (`SP5_351I -d`: its folders), winver "Version 3.51
    (Build 1057: Service Pack 5)", 32,184 KB, "80386-D1". The media
-   read-only in `~/Development/pc-dl/winnt351-2026-12-22/`. Left: a smoke
-   test; Setup's "netcard parameters are not verifiably correct" for the
-   NE2000 (not explained); the 286's TF the same way (x86.c: `trace.S`
+   read-only in `~/Development/pc-dl/winnt351-2026-12-22/`; sdlemu's
+   `pc-nt351` smoke test. Left: Setup's "netcard parameters are not
+   verifiably correct" for the NE2000 (not explained); the 286's TF the same way (x86.c: `trace.S`
    fails there).
