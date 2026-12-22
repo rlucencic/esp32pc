@@ -887,7 +887,70 @@ a Mac's keyboard Control+Option+Fn+Delete (Delete alone is Backspace).
 
 `WINNT4.hdd` in `~/sdlemu/pc` (Video 7, Network on; `WINNT4-vga.hdd` the
 earlier one with the VGA driver). Not yet: a smoke test, Internet
-Explorer against a page, NT 3.51 (TODO 9).
+Explorer against a page.
+
+## Windows NT 3.51 (sdlpc's 386DX-33, 2026-12-22)
+
+The user's target (TODO 9): NT 3.51 Workstation from archive.org's
+`ntwks-351_202210` (`NTWKS351.ISO`, MD5 ec2a92d0...) and Service Pack 5
+from `sp-5-351-a` (`SP5_351I.EXE`, MD5 e1e894c1...), both read-only in
+`~/Development/pc-dl/winnt351-2026-12-22/` (not in git), on the 386DX-33
+with 640 KB + 31 MB, the VGA, an IDE disk and the CD; the NE2000 too, as
+the other Windows have it (the user's wish). As NT 4.0: a blank 504 MB disk
+with MS-DOS 6.22 and its CD driver, `D:\I386\WINNT /B /S:D:\I386`, its
+text mode (FAT kept, `C:\WINNT35`), the GUI part (no product key asked;
+Setup finds the NE2000 at IRQ 3 and 300h by itself, TCP/IP by DHCP:
+192.0.2.15 during Setup already).
+
+One emulator change: **WINNT.EXE stopped at once**, "Setup has determined
+that your 80386 CPU is an old revision on which Windows NT cannot run ...
+B0 or B1 stepping". NT tells the steppings by the 32-bit multiply bug, by
+IBTS/XBTS (0F A6/A7, #UD from the B1 on: ours already) and by single-step
+through `REP MOVSB` with CX 2: the D1 and later (and the 486) trap after
+each round, IP still on the instruction, the B1 and earlier every second
+round. The 386 core ran a whole REP and trapped once after it (as a B1
+would, near enough): now TF ends the run after each round
+(`string_op()`, `x386.c`), as an interrupt due does. winver after SP5:
+"Processor: 80386-D1". `host/tests/trace.S` checks REP MOVSB, ES: REP
+MOVSW (IP back on the prefix), REPE CMPSB ending on a mismatch and REP
+STOSB with CX 0: 0 BADs on the 386 and 486, 11 without the change. The
+286's loop (x86.c) still runs REPs whole under TF (11 BADs): real 286s
+trap each round too; not changed (no program here needs it).
+
+SP5: `SP5_351I.EXE` (a PKZIP self-extractor) copied onto C: by mtools with
+NT shut down; it must be unpacked with `-d` (its NTAS and WINNT folders:
+flat, it asks to overwrite OEMNADAP.INF and UPDATE.EXE then can't find
+`WINNT\OEMNADAP.INF`), then `UPDATE.EXE`, Restart. winver: "Version 3.51
+(Build 1057: Service Pack 5)", 32,184 KB. After it: ipconfig 192.0.2.15,
+gateway 192.0.2.2, DNS 192.0.2.3; `ping` of the gateway 4 of 4; Shutdown
+("It is now safe to turn off your computer"). Logon: Ctrl+Alt+Del held (as
+NT 4.0), Administrator with no password.
+
+Setup's NE2000 page said "The current netcard parameters are not
+verifiably correct ... Use them anyway?" (OK: the driver works). MSNCDET's
+NE2000 verify (its family 5's at 76E03A6B) checks the ports, sets an
+interrupt trap on the IRQ through NETDTECT.SYS and resets and starts the
+card without making it interrupt; which of its checks failed wasn't
+found.
+
+Components added afterwards (the user's request, the same day; the CD is
+D: through NT's own ATAPI.SYS, the source `D:\I386`): Express Setup had
+put in all five optional groups (Windows NT Setup > Options > Add/Remove
+Windows Components). Control Panel > Drivers > Add: "Creative Labs Sound
+Blaster 1.X, Pro, 16" (it finds "Sound Blaster 1.X and 2.0" at 220h, IRQ
+7) and "MIDI Synthesizer" ("Cannot load the MIDI Synthesizer driver"
+before the restart, fine after it). Control Panel > Network > Add
+Software > TCP/IP's options: SNMP Service, TCP/IP Network Printing
+Support, FTP Server Service (home C:\, no anonymous logins), Simple
+TCP/IP Services. Then SP5 again (`C:\SP5D\UPDATE.EXE`) and a restart:
+`net start` lists FTP Server, SNMP Service and Simple TCP/IP Services;
+Media Player plays CHIMES.WAV through the Sound Blaster (21,739 Hz,
+auto-init) and CANYON.MID on the OPL2 (2-4 of its 9 channels, rhythm
+mode).
+
+`WINNT351.hdd` in `~/sdlemu/pc` (Machine 386, Video VGA, 640 KB + 31 MB,
+Network on; `C:\SP5D` kept for reapplying SP5 after adding components).
+Not yet: a smoke test, the netcard message.
 
 ## Testing
 
@@ -940,7 +1003,9 @@ Explorer against a page, NT 3.51 (TODO 9).
   banks; VESA 105h through twelve windows with INT 10h's diagonal; 800 x 600
   x 16; VESA 104h (1024 x 768 x 16, its lines past 512 through window 1);
   the values in 132 x 25 text, the BADs in mode 3: 19 checks, `PC_MHZ=33`
-  for the pictures complete at the keys). They run on the
+  for the pictures complete at the keys), `trace` (`PC_CPU=386` or a 486:
+  TF through REP MOVSB, ES: REP MOVSW, REPE CMPSB and REP STOSB with CX
+  0, a trap each round with CX and IP; the 286 fails it). They run on the
   boards too (upload, insert, `r`; not `v7`).
 - **Disk images of files**: `node pcfiles.js` through a small wrapper
   (walk a folder into `{path, data, date}`, `pack()`) makes the web page's
@@ -1177,6 +1242,13 @@ Explorer against a page, NT 3.51 (TODO 9).
 
 ## Lessons (each one cost a debugging session)
 
+- **A CPU's stepping is in what it does, not only in what it reports**
+  (2026-12-22): Windows NT 3.51's Setup refused our 386 as a B1 ("an old
+  revision on which Windows NT cannot run"): it single-steps REP MOVSB
+  with CX 2, and the core trapped once after the whole instruction, where
+  the D1 and later trap each round. The message named the steppings;
+  Intel's errata for them (the multiply bug, IBTS/XBTS, the REP trap) gave
+  the three tests, and only the third could fail here. `trace.S` keeps it.
 - **POST must rebuild the whole vector table** (2026-12-21): it set only
   the vectors it serves (00-1Fh, 40h, 41h, 46h, 4Bh, 68h, 70h-77h), and a
   restart through the 8042 keeps the RAM, so every other vector still held

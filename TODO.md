@@ -326,3 +326,14 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
 
    Preserve the original installation media and document any emulator
    changes.
+   Done 2026-12-22 (CLAUDE.md, "Windows NT 3.51"): one emulator change,
+   in esp32emu's 386 core: TF traps after each round of a REP, as the D1
+   stepping and later do (Setup took our 386 for a B1, "an old revision on
+   which Windows NT cannot run"); `host/tests/trace.S` checks it. `WINNT
+   /B` from MS-DOS, the NE2000 by DHCP as with the other Windows (the
+   user's wish), SP5 (`SP5_351I -d`: its folders), winver "Version 3.51
+   (Build 1057: Service Pack 5)", 32,184 KB, "80386-D1". The media
+   read-only in `~/Development/pc-dl/winnt351-2026-12-22/`. Left: a smoke
+   test; Setup's "netcard parameters are not verifiably correct" for the
+   NE2000 (not explained); the 286's TF the same way (x86.c: `trace.S`
+   fails there).
