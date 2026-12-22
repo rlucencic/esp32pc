@@ -292,3 +292,37 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    Ways in: `WINNT /B` from MS-DOS with the CD drivers (no boot floppies),
    or the CD's boot floppies if it has images. Note what it trips on and
    fix that in the machine, as with Windows 95 and 98.
+   Done 2026-12-22 (CLAUDE.md, "Windows NT 4.0"): `WINNT /B` from MS-DOS
+   installed it with no emulator change; the Video Seven needed four for
+   1024 x 768 x 256 (the chip 7152h and the board word, the extensions left
+   open after the card's modes, the split banks' planar units, the mode
+   set's reset); the NE2000 by DHCP, the gateway pinged. Left: a smoke
+   test.
+9. **Windows NT 3.51 on the 386DX (sdlpc's; none on the boards).** The
+   user's request (2026-12-22), as given:
+
+   For the sdlpc emulator, use Windows NT 3.51 English x86 as the target OS.
+
+   Installation media:
+   https://archive.org/details/ntwks-351_202210
+
+   Service Pack 5:
+   https://archive.org/details/sp-5-351-a
+
+   Use NTWKS351.ISO and SP5_351I.EXE (Intel x86).
+
+   Target configuration:
+   - 80386DX at 33 MHz
+   - 32 MB RAM
+   - VGA
+   - IDE hard disk
+   - CD-ROM
+
+   Inspect existing sdlpc support and identify any hardware compatibility
+   gaps preventing NT 3.51 installation or boot.
+
+   Install NT 3.51, then apply SP5. Verify the system reaches the desktop
+   and reports Service Pack 5.
+
+   Preserve the original installation media and document any emulator
+   changes.

@@ -32,9 +32,12 @@
  * Technical Reference Manual (V7VGA, chip revisions 0-3, 1988): 1 MB, four
  * banks of 256 KB as the VGA's planes, its extension registers at sequencer
  * indexes 80h-FFh while SR6 holds EAh (AEh shuts them; SR6 reads 1 or 0).
- * The chip revision (SR8Eh/8Fh) 70h: what Windows 3.1's V7VGA.DRV drives
- * through the banks every revision has (not the HT216's split banks and
- * raster operations) and V7VDD.386 wants (6F07h's BH 70h or more). Banks:
+ * The chip (SR8Fh major, SR8Eh minor) 7152h: the HT208 rev C/D of the VRAM
+ * II boards (VGADOC's VIDEO7.TXT), whose split banks we have. Windows NT's
+ * V7VRAM.SYS keeps 1024 x 768 x 256 from the early V7VGA (70xxh: its
+ * register tables for that mode are none); Windows 3.1's V7VGA.DRV uses the
+ * HT216's raster operations only on 7760h-7764h, and V7VDD.386 wants 6F07h's
+ * BH (SR8Fh) 70h or more. Until 2026-12-22 70h. Banks:
  * SRF6 the CPU's write bank (bits 0-1), its read bank (2-3), the CRTC's
  * (4-5), bit 6 the CRTC's address counting across them, bit 7 the split
  * screen's from bank 0. SRFC bit 2 the extended 256-colour addressing with
@@ -180,9 +183,13 @@ static void remap(void)
 }
 
 #if PC_V7
-/* The Video Seven's split banks: A0000h-A7FFFh at SRE8h's 4 KB of linear
- * memory (a plane's 1 KB), A8000h-AFFFFh at SRE9h's, reads and writes (as
- * Windows 3.1's V7VGA.DRV copies between them)
+/* The Video Seven's split banks: A0000h-A7FFFh at SRE8h's bank,
+ * A8000h-AFFFFh at SRE9h's, reads and writes (as Windows 3.1's V7VGA.DRV
+ * copies between them). With chain-4 the bank is 4 KB of linear memory;
+ * without, bits 0-3 steps of 4 KB in each plane and bits 6-7 of 64 KB,
+ * bits 4-5 unused (Windows NT's V7VRAM.SYS fills a VRAM II's 1 MB in planar mode
+ * so: 00h/08h, 40h/48h, 80h/88h, C0h/C8h; with VIDEO7.TXT's 1 KB units
+ * A8000h's window fell over A0000h's, every 256 KB's last 96 KB unfilled)
  */
 static uint32_t split_bank(uint32_t a)
 {
@@ -195,7 +202,8 @@ static uint32_t split_offset(uint32_t a, uint32_t o)
     if (chain4()) {
         return o & 0x3FFFF;                     /* (o from the linear address already) */
     }
-    return ((split_bank(a) << 10) + (o & 0x7FFF)) & 0x3FFFF;
+    uint32_t b = split_bank(a);
+    return (((b & 0x0F) << 12 | (b & 0xC0) << 10) + (o & 0x7FFF)) & 0x3FFFF;
 }
 
 /* Its foreground/background modes: each plane's byte from the
@@ -395,8 +403,10 @@ static uint8_t ext_read(uint8_t i)
     switch (i) {
     case 0x83:                      /* the attribute controller's index, bit 7 its flip-flop */
         return (uint8_t)(v.r.attr_index | (v.attr_data ? 0x80 : 0));
-    case 0x8E: case 0x8F:
-        return 0x70;                /* the chip revision: V7VGA 1-3 */
+    case 0x8E:
+        return 0x52;                /* the chip: 7152h, an HT208 rev C/D (VRAM II) */
+    case 0x8F:
+        return 0x71;
     case 0xA0: case 0xA1: case 0xA2: case 0xA3:
         return v.latch[i - 0xA0];
     case 0xF0:                      /* a read starts the fast loads over */

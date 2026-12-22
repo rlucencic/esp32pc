@@ -652,8 +652,13 @@ with `PC_VGA`; compiled where `PC_V7` (`video.h`: off the boards, as the
 "Video 7" (the 386 machine's only, its default).
 
 From its Technical Reference Manual (V7VGA, chip revisions 0-3, 1988;
-bitsavers), its chip revision 70h (what V7VDD.386 wants from INT 10h
-6F07h: BH 70h or more, CX 0): the extension registers at sequencer
+bitsavers), and since 2026-12-22 the chip 7152h (SR8Fh 71h, SR8Eh 52h,
+6F07h's BX: an HT208 rev C/D, VGADOC's VIDEO7.TXT, the VRAM II's) with the
+board word 0208h at C000:0086 (a VRAM II's): Windows NT's V7VRAM.SYS picks
+its register tables by the two, and the early V7VGA's (70xxh, what we said
+till then) have none for 1024 x 768 x 256. V7VDD.386 still finds 6F07h's
+BH 70h or more and CX 0, V7VGA.DRV its plain path (the HT216's are
+7760h-7764h). The extension registers at sequencer
 indexes 80h-FFh while SR6 holds EAh; four banks of 256 KB as the VGA's
 planes (SRF6h: the CPU's write and read banks, the CRTC's, bit 6 its
 counter across them, bit 7 the split screen's from bank 0); SRFCh bit 2
@@ -662,8 +667,11 @@ address's bits 16-17 SRF9h bit 0 and the misc register's bit 5); the
 latches at SRA0h-A3h; the foreground/background data path (SRFEh: solid
 colours FAh/FBh by a pattern, or the dithered foreground latches ECh-EFh,
 in place of set/reset's output); the split banks (SRE0h bit 7: A0000h's
-32 KB at SRE8h x 4 KB, A8000h's at SRE9h's: an HT208's, but V7VGA.DRV
-copies through them whatever revision it finds); the hardware pointer
+32 KB at SRE8h's bank, A8000h's at SRE9h's: with chain-4 4 KB of linear
+memory, so all 1 MB; without, bits 0-3 4 KB of each plane and bits 6-7 its
+64 KB, bits 4-5 unused, as V7VRAM.SYS fills a VRAM II in planar mode;
+VIDEO7.TXT's 1 KB units put A8000h's window over A0000h's. V7VGA.DRV
+copies through them in chain-4 mode only); the hardware pointer
 (SRA5h bit 7, SR94h and SRFFh bits 5-6 where its 32 AND then 32 XOR rows
 are, SR9Ch-9Fh where it is: x in dots, a 256-colour pixel two; drawn as
 the screen's value ANDed and XORed on its way to the DAC: Windows' mouse
@@ -686,7 +694,14 @@ horizontal registers at 100 MHz (a short blank; real chips added overflow
 bits). VESA 1.2 on top: 4F00h-4F07h, modes 100h-105h and 108h-10Ah, one
 64 KB window, its function in the ROM (4F05h through INT 10h). A mode set
 clears the 1 MB (in V86 mode bank by bank through the log, as the CPU
-would); standard modes set the extension registers back to 0.
+would); standard modes set the extension registers back to 0; every mode
+set turns the split banks, the hardware pointer and the
+foreground/background path off (SRE0h, E8h, E9h, A5h, FEh: NT went back to
+mode 12h after its 1024 x 768 test with them on, its planar writes through
+the banks and the pointer a black square). After the card's own modes
+(60h and up) the extensions stay open (SR6): V7VRAM.SYS writes its 1024 x
+768 registers after 6F05h without opening them; after the VGA's own modes
+they are shut again if they were before.
 
 Checked (2026-12-04, host): `v7.S` (below), Windows 3.1 on the 386 (a copy
 of `win31-386.hdd` with V7VGA.DRV, V7VDD.386 and V7VGA.3GR copied in by
@@ -837,6 +852,42 @@ VRAM/VRAM II/1024i"), the NE2000 as "Novell 2000 Adapter" (winipcfg:
 box), Start-menu Restart and Shut Down ("It's now safe to turn off your
 computer"). `WIN98.hdd` in `~/sdlemu/pc` (Network on). Not yet: a smoke
 test, Internet Explorer against a page, sound.
+
+## Windows NT 4.0 (sdlpc's 486, 2026-12-22)
+
+Set up from archive.org's `win-nt-4-en-sp-6.-nt-4-alive` ISO (NT 4.0
+Workstation with SP6a slipstreamed; MD5 b298909c...; in
+`~/Development/pc-dl/winnt4-2026-12-21/`, not in git) on the DX2-66 with
+640 KB + 31 MB and the VGA: a blank 504 MB disk with MS-DOS 6.22 and its
+CD driver, `D:\I386\WINNT /B` (the source typed as `d:\i386`), its text
+mode, then the GUI part. The slipstream asks no product key; it reports
+`oleaccrc.dll` not copied correctly (the file is the ISO's own, byte for
+byte: Esc skips it). No emulator change was needed for the install, the
+CD (NT's own ATAPI driver), Restart or Shut Down. winver: 4.0 build 1381,
+Service Pack 6a.
+
+The Video Seven (Display Type: "Video 7 VRAM II", V7VRAM.SYS with VGA.DLL
+and VGA256.DLL, 1 MB) needed four changes, each found by watching what
+the driver did (INT 10h's calls, then the extension registers it wrote and
+where its writes landed): the chip and board word (its tables), the
+extensions left open after the card's modes, the split banks' planar
+units, and the mode set's reset (all in the section above). Now 1024 x
+768 x 256: the Settings tab's test bitmap whole (the 640 x 480, 800 x 600
+and 1024 x 768 frames, arrows on every edge), the desktop after a
+restart, the pointer in hardware following the mouse.
+
+The NE2000: Control Panel's Network, "Novell NE2000 Compatible Adapter"
+from the list (IRQ 3, 300h: its defaults), TCP/IP by DHCP, the files from
+`D:\I386`; after the restart no service failed, `ipconfig /all` 192.0.2.15,
+gateway 192.0.2.2, DNS 192.0.2.3, `ping` of the gateway 4 of 4.
+
+NT takes Ctrl+Alt+Del only held: the console's `K 1d 1`, `K 38 1`,
+`K e053 1`, a moment, then the three ups (quick `k` taps were missed). On
+a Mac's keyboard Control+Option+Fn+Delete (Delete alone is Backspace).
+
+`WINNT4.hdd` in `~/sdlemu/pc` (Video 7, Network on; `WINNT4-vga.hdd` the
+earlier one with the VGA driver). Not yet: a smoke test, Internet
+Explorer against a page, NT 3.51 (TODO 9).
 
 ## Testing
 
@@ -1288,7 +1339,7 @@ test, Internet Explorer against a page, sound.
   the "NOKIA" string in BVSCALLS changed nothing. Answer what the
   documented hardware answers, not a constant.
 - **A driver uses a chip's extensions whatever revision it reports**:
-  V7VGA.DRV took the Video Seven's revision 70h for its plain path (the
+  V7VGA.DRV took the Video Seven's revision 70h (ours till 2026-12-22) for its plain path (the
   HT216's raster operations left out) and still filled through the
   dithered foreground latches (SRFEh 08h, ECh-EFh loaded, the fill, FEh 0
   again), copied through the split banks and drew the pointer in hardware.
@@ -1296,6 +1347,18 @@ test, Internet Explorer against a page, sound.
   (a red from the driver's own palette), with no pointer. A log of the
   extension registers it wrote (each index once) showed what it used;
   `PC_DUMP_VGA`'s memory showed the pixel values it drew.
+- **A driver's own tables say what the hardware does** (2026-12-22):
+  Windows NT's V7VRAM.SYS failed 1024 x 768 three ways, each a guess of
+  ours from VIDEO7.TXT: it keys its register tables on the chip and a word
+  in the video ROM (we said the early V7VGA: no 1024 x 768 x 256 table);
+  its 1024 x 768 table writes the split banks without opening the
+  extensions (our BIOS had shut them again: every write dropped, all
+  drawing in the first 256 KB); and its planar bank routine counts 4 KB
+  of each plane with bits 4-5 skipped (ours 1 KB: the second window over
+  the first). Its disassembled mode table, the extension writes logged
+  with the mode they came in, and where each write landed showed each in
+  turn; the burst of screenshots during the test showed the bitmap's
+  bottom drawn over its top.
 - **Windows 3.1 on 256 colours draws its default scheme in its four extra
   static colours**: with no [colors] in WIN.INI the desktop came out medium
   grey (160, 160, 164), Program Manager's workspace cream and the active

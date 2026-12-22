@@ -1,5 +1,5 @@
 /* The Video Seven VGA (PC_VIDEO=v7, PC_CPU=386), a key between each part:
- *   1. mode 3: INT 10h 6F00h ('V7') and 6F07h (1 MB of DRAM, revision 70h),
+ *   1. mode 3: INT 10h 6F00h ('V7') and 6F07h (1 MB of DRAM, chip 7152h),
  *      SR6 (1 with EAh written, 0 with AEh), SR8Eh, CR1Fh (CR0Ch XOR EAh),
  *      SRA0h (a latch), VESA 4F00h (its signature, 1.2, 16 x 64 KB) and
  *      4F01h for 101h (640 x 480 x 256: 640 bytes a line)
@@ -45,7 +45,7 @@ main:
     popw %cx
     popw %ax
     pushw %cx
-    CHECK(t_rev, 0x7070)
+    CHECK(t_rev, 0x7152)
     popw %ax
     CHECK(t_cx, 0x0000)
 
@@ -66,7 +66,7 @@ main:
     inb %dx, %al
     decw %dx
     xorb %ah, %ah
-    CHECK(t_sr8e, 0x0070)
+    CHECK(t_sr8e, 0x0052)
     movw $0x3C4, %dx
     movw $0x5AA0, %ax                   /* latch 0 */
     outw %ax, %dx

@@ -25,7 +25,8 @@
 #include "video.h"
 
 #define ROM         0xC0000
-#define ROM_INT10   0x0080          /* INT 10h's entry (with a real BIOS) */
+#define ROM_INT10   0x0100          /* INT 10h's entry (with a real BIOS) */
+#define ROM_V7_ID   0x0086          /* the Video Seven BIOS's board word (VRAM II: 0208h) */
 #define ROM_PARAMS  0x0400          /* the video parameter table: 29 entries of 64 bytes */
 #define ROM_SAVE    0x0200          /* the save pointer table */
 #define ROM_STATIC  0x0240          /* AH=1Bh's static functionality table */
@@ -388,6 +389,11 @@ void bios_vga_rom(void)
     if (pc.cfg.svga) {
         static const char v7_name[] = "esp32pc Video Seven VGA BIOS (built in)";
         memcpy(r + 0x30, v7_name, sizeof(v7_name));
+        /* the board word at C000:0086: Windows NT's V7VRAM.SYS picks its
+         * register tables by it on HT208s (0108h, 0208h one set, 0308h
+         * another; any other none for 1024 x 768 x 256): a VRAM II's */
+        r[ROM_V7_ID] = 0x08;
+        r[ROM_V7_ID + 1] = 0x02;
         static const char oem[] = "Video Seven VGA, 1 MB (esp32pc built in)";
         memcpy(r + ROM_VESA_OEM, oem, sizeof(oem));
         int n = COUNT(s_vesa);
@@ -912,6 +918,16 @@ static bool v7_extensions(const v7_params_t *x)
     seq(0xFC, x ? x->fc : 0);
     seq(0xF6, x ? x->f6 : 0);
     seq(0xFF, x ? x->ff : 0);
+    /* and what a driver may have left on: the split banks, the hardware
+       pointer, the foreground/background data path (Windows NT's
+       V7VRAM.SYS turns the first two on at 1024 x 768 and goes back to
+       mode 12h after its test: planar writes through its banks, a black
+       square for the pointer) */
+    seq(0xE0, 0);
+    seq(0xE8, 0);
+    seq(0xE9, 0);
+    seq(0xA5, 0);
+    seq(0xFE, 0);
     return was;
 }
 
@@ -1058,8 +1074,11 @@ void bios_vga_mode(int m)
     crtc(14, 0);
     crtc(15, 0);
 #if PC_V7
-    if (!ext_was) {
-        seq(0x06, 0xAE);            /* the extensions shut again */
+    /* the extensions shut again after the VGA's own modes; left open after
+       the card's (Windows NT's V7VRAM.SYS writes its 1024 x 768 registers
+       after 6F05h without opening them: SRE0h's split banks were lost) */
+    if (!ext_was && !x) {
+        seq(0x06, 0xAE);
     }
 #endif
 }
@@ -1825,11 +1844,11 @@ static void v7_functions(x86_t *c)
         break;
     case 0x06:                      /* autoswitching: none to select */
         break;
-    case 0x07:                      /* its memory: 4 x 256 KB of DRAM; the chip's revision */
+    case 0x07:                      /* its memory: 4 x 256 KB of DRAM; the chip (SR8Fh, SR8Eh) */
         R_AL(c) = 0x6F;
         R_AH(c) = 0x04;
-        R_BH(c) = 0x70;
-        R_BL(c) = 0x70;
+        R_BH(c) = 0x71;
+        R_BL(c) = 0x52;
         X86_REG16(c, X86_CX) = 0;
         break;
     default:
