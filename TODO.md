@@ -256,7 +256,9 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    Done 2026-12-21: Windows 95 RTM installed on the DX2-66 (`WIN95V7.hdd`,
    `WIN95VGA.hdd` in `~/sdlemu/pc`; the BIOS's INT 68h probe and the DOS
    window's text through the VGA aperture fixed), and an ATAPI CD-ROM on
-   the secondary IDE channel (`atapi.c`, CLAUDE.md "The CD-ROM"): MS-DOS
+   the secondary IDE channel (`atapi.c`, CLAUDE.md "The CD-ROM"; on the 386
+   and 486 there from power-on, empty, since 2026-12-22, for Windows 95, 98,
+   NT 3.51 and NT 4.0, the user's request): MS-DOS
    with UDVD2 and SHSUCDX or MSCDEX, Windows 95 through MSCDEX and through
    its own driver (ESDI_506, after Add New Hardware: `WIN95CD.hdd`,
    sdlemu's `pc-win95-cd` smoke test). `hdc.c`'s IDENTIFY no longer starts

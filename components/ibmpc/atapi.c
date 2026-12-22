@@ -1,5 +1,6 @@
 /* Secondary IDE master, IRQ 15. Read-only data CDs, 12-byte packets,
- * PIO only. The device appears when the first image is attached. */
+ * PIO only. The drive is there from power-on with pc_config_t.cdrom (empty:
+ * NOT READY), else it appears when the first image is attached. */
 #include "pc_internal.h"
 #include <string.h>
 
@@ -15,7 +16,7 @@ static struct {
     uint16_t count, limit;
     uint8_t key, asc, packet[12], buf[BLOCK];
     enum phase phase;
-    uint64_t when;
+    uint64_t when, swapped;             /* (a disc for another: the tray out till then) */
     uint32_t lba, remaining;
     unsigned pos, end, len;
 } cd;
@@ -40,6 +41,9 @@ static void signature(void)
 
 void atapi_reset(void)
 {
+    if (pc.cfg.cdrom && pc.cfg.board == PC_AT) {
+        cd.present = true;
+    }
     cd.select = 0xA0;
     cd.control = cd.feature = cd.key = cd.asc = 0;
     cd.changed = false;
@@ -61,7 +65,14 @@ bool pc_cd_insert(const char *path)
         return false;
     }
     if (cd.file) {
+        /* Another disc for the one in: out and in again, as by hand, the
+         * drive empty for 4.5 s (NT 4.0 polls every 4: seeing it empty it lets
+         * the old volume go, and mounts the new one as into an empty drive;
+         * the change found by a program's request instead said "The volume
+         * ... has been externally altered" or "The wrong diskette is in the
+         * drive") */
         fclose(cd.file);
+        cd.swapped = pc_now() + pc.hz * 9 / 2;
     }
     cd.file = f;
     cd.blocks = (uint32_t)(size / BLOCK);
@@ -77,13 +88,17 @@ bool pc_cd_insert(const char *path)
     return true;
 }
 
+/* Out: NOT READY from now on, without the UNIT ATTENTION a disc going in
+ * gives (an ATAPI drive's, SFF-8020i: NT 4.0's CDFS said "The parameter is
+ * incorrect" for an empty drive after one) */
 void pc_cd_eject(void)
 {
+    cd.swapped = 0;
     if (cd.file) {
         fclose(cd.file);
         cd.file = NULL;
         cd.blocks = 0;
-        cd.changed = cd.tray = true;
+        cd.tray = true;
     }
 }
 
@@ -163,7 +178,7 @@ static void reply(unsigned size, unsigned allocation)
 
 static void next_block(void)
 {
-    if (!cd.file || cd.tray || cd.changed) {
+    if (!cd.file || cd.tray || cd.changed || cd.swapped) {
         fail(2, 0x3A);
     } else if (fseek(cd.file, (long)cd.lba * BLOCK, SEEK_SET) ||
                fread(cd.buf, 1, BLOCK, cd.file) != BLOCK) {
@@ -225,6 +240,11 @@ static void execute(void)
         reply(28, be16(p + 7));
         return;
     }
+    if (cd.swapped && pc_now() < cd.swapped) {
+        fail(2, 0x3A);                  /* (the tray out) */
+        return;
+    }
+    cd.swapped = 0;
     if (cd.changed) {
         cd.changed = false;
         fail(6, 0x28);

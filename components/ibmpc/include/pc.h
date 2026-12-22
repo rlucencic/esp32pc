@@ -104,6 +104,11 @@ typedef struct {
      */
     void (*net_send)(const uint8_t *frame, int len);
     uint8_t net_mac[6];             /* its station address (in its PROM) */
+    /* An ATAPI CD-ROM drive on the secondary IDE channel from power-on,
+     * empty till an image goes in (the AT, off the boards: atapi.c). False:
+     * the drive appears when the first image goes in
+     */
+    bool cdrom;
 } pc_config_t;
 
 bool pc_init(const pc_config_t *cfg);

@@ -8,7 +8,8 @@
  *   PC_FLOPPY_A, PC_FLOPPY_B, PC_HD, PC_HD2   disk images (A:, B:, C:, D:; a hard
  *                                  disk can be a folder, read only)
  *   PC_CD=<file.iso>               an ATAPI CD-ROM with that data CD (the secondary IDE
- *                                  channel's master, IRQ 15; the AT)
+ *                                  channel's master, IRQ 15; the AT; the 386's and 486's
+ *                                  drive is there empty without it)
  *   PC_DUMP_HD=<file>              write C:'s sectors to the file and stop (a folder's)
  *   PC_DUMP_RAM=<file>             write the PC's memory (1 MB, then the extended) there at the end,
  *                                  the 286's descriptor tables' registers in <file>.cpu
@@ -214,6 +215,7 @@ int main(int argc, char **argv)
     s_cfg.video = !strcmp(video, "herc") ? PC_HERCULES : !strcmp(video, "ega") ? PC_EGA
                   : !strcmp(video, "vga") || !strcmp(video, "v7") ? PC_VGA : PC_CGA;
     s_cfg.svga = !strcmp(video, "v7");
+    s_cfg.cdrom = s_cfg.board == PC_AT && s_cfg.cpu >= X86_80386;
     s_cfg.conv_kb = getenv("PC_RAM") ? (uint16_t)atoi(getenv("PC_RAM")) : 640;
     if (getenv("PC_BIOS")) {
         static uint8_t rom[0x10000];

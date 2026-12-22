@@ -720,11 +720,13 @@ headless (`SDL_VIDEO_DRIVER=offscreen`, the console's `s`). The disk:
 component's sources; `pc.c`'s calls are inside `#ifndef`): an ATAPI CD-ROM
 drive on the AT's secondary IDE channel (master; 170h-177h, 376h, IRQ 15),
 reading a data CD's ISO image (`pc_cd_insert()`, the size a multiple of
-2048 bytes; on Windows, where `long` is 32 bits, images up to 2 GB). It
-appears when the first image goes in and stays, empty, after an eject until
-the program ends: a machine started without an image has no drive. The host's
-`PC_CD=<file.iso>`, `PC_INSERT`'s drive 4; sdlpc's fifth drive, "CD-ROM"
-(`.iso` files in the Disks list).
+2048 bytes; on Windows, where `long` is 32 bits, images up to 2 GB). On
+the 386 and 486 (`pc_config_t.cdrom`, sdlpc's and the host's, since
+2026-12-22: the user's request) the drive is there from power-on, empty
+(NOT READY) till a disc goes in; on the 286's AT it appears when the first
+image goes in and stays, empty, after an eject until the program ends.
+The host's `PC_CD=<file.iso>`, `PC_INSERT`'s drive 4; sdlpc's fifth drive,
+"CD-ROM" (`.iso` files in the Disks list).
 
 - **The device**: the ATAPI signature (14h EBh) after a reset, DEVICE
   RESET, EXECUTE DIAGNOSTIC and an aborted IDENTIFY DEVICE; IDENTIFY PACKET
@@ -737,9 +739,17 @@ the program ends: a machine started without an image has no drive. The host's
   SEEK(10), READ TOC (one data track and the lead-out, LBA or MSF, formats
   0 and 1), READ SUB-CHANNEL (no audio: MSCDEX polls it, and UDVD2 reset
   the drive after each ILLEGAL REQUEST), MODE SENSE(10) of the capabilities
-  page (2Ah). A new image or an eject is a UNIT ATTENTION (6/28h) on the next
+  page (2Ah). A disc going in is a UNIT ATTENTION (6/28h) on the next
   command; an empty tray NOT READY (2/3Ah); anything else ILLEGAL REQUEST
-  (5/20h).
+  (5/20h). An eject gives no UNIT ATTENTION (SFF-8020i's drives: the medium
+  goes NOT READY; with one NT 4.0's CDFS answered "The parameter is
+  incorrect" for the empty drive from then on). A disc changed for another
+  leaves the drive empty for 4.5 s of the machine's time first, as a change
+  by hand would: NT 4.0 polls an idle drive every ~4 s with TEST UNIT READY,
+  and when its poll sees the drive empty it lets the old volume go and
+  mounts the new one as in an empty drive; found by a program's request
+  instead, the change said "The volume for a file has been externally
+  altered" or "The wrong diskette is in the drive".
 - **Checked** (host and sdlpc, the 486 DX2-66): MS-DOS 6.22 with UDVD2
   and SHSUCDX (the drive found on the secondary channel, files copied off
   the ISO byte for byte), Windows 95's DOS mode with UDVD2 and MSCDEX (DIR,
@@ -759,6 +769,20 @@ the program ends: a machine started without an image has no drive. The host's
   first restart (~10 minutes in warp, 3.2 times real time), the Video Seven
   detected (1024 x 768 x 256 chosen after). System Properties: 4.00.950 C,
   IE 4.0 4.72.2106.8. `WIN95OSR25.hdd` in `~/sdlemu/pc`.
+- **The drive from power-on** (2026-12-22, sdlpc's 386 and 486 with the
+  user's disks): NT 4.0 and NT 3.51 start without "At least one service or
+  driver failed" (ATAPI.SYS had no drive before), `dir d:` says "The device
+  is not ready.", a disc put in reads at once, discs changed and ejected;
+  NT 3.51 asks "There is no disk in the drive" (Abort, Retry, Ignore) for a
+  drive whose disc went out, and Retry reads one put in meanwhile. Windows
+  98 (its own driver: Device Manager's "SDLPC ATAPI CD-ROM", not in MS-DOS
+  compatibility mode; Setup left UDVD2 and SHSUCDX in CONFIG.SYS and
+  AUTOEXEC.BAT, which load now too) and Windows 95 OSR 2.5: "Not ready
+  reading drive D" in a DOS box when empty, discs put in, changed (Retry)
+  and ejected. An access within the 4.5 s after a change gets the empty
+  drive's answer: NT 4.0's "The parameter is incorrect", Windows 9x's "Not
+  ready" (Retry then reads the new disc). sdlemu's `pc-nt4` and `pc-nt351`
+  start with the drive empty and put the CD in afterwards.
 - **Not done**: audio tracks (CUE/BIN), DMA, a slave on the channel, the
   boards (no IDE CD-ROM on a 286; the PSRAM would hold no image anyway).
 
@@ -888,8 +912,8 @@ a Mac's keyboard Control+Option+Fn+Delete (Delete alone is Backspace).
 
 `WINNT4.hdd` in `~/sdlemu/pc` (Video 7, Network on; `WINNT4-vga.hdd` the
 earlier one with the VGA driver), sdlemu's `pc-nt4` smoke test (logged
-on at 1024 x 768 x 256, ipconfig's DHCP address; with a CD in the drive,
-else ATAPI.SYS fails to start). Not yet: Internet Explorer against a page.
+on at 1024 x 768 x 256, ipconfig's DHCP address, then a CD put into the
+empty drive and listed). Not yet: Internet Explorer against a page.
 
 ## Windows NT 3.51 (sdlpc's 386DX-33, 2026-12-22)
 
