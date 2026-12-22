@@ -422,6 +422,20 @@ cost is its memory: the opcode fetch from guest RAM in PSRAM is the
 hottest line. Working the windows out at the load instead found a bug
 (open items: the first access's parity).
 
+So `run_286()` left the P4's internal RAM the same day (esp32emu's
+`X86_HOT` gone): 52 KB back, the internal DMA RAM free while running ~21
+KB -> 55 KB, enough for the presenter's second strip (`STRIP_RESERVE`, 48
+KB after it: "presenter: 2 strips" in the log). Measured: the benchmark
+at 12 MHz core 1 88.1% (88-89% before), Windows' idle at 12 MHz 99.8%
+(core 1 98.8%), Mystify 78.7% (79.3%), Flying Windows 98.1% (96.7%) with
+core 0 58% (71-79%: the PPA turns one strip while the next is made).
+Its first run hung core 0: with two strips nothing in a presenter round
+blocks, Mystify's rounds outran their share and came back to back, the
+idle task starved (`task_wdt`), the console and the status with it (the
+figures froze, the profiler had no samples). esp32emu's presenter now
+leaves a quarter of a round's time to the rest of core 0 after a round
+longer than its share: Mystify ran so, core 0 78%, no watchdog.
+
 ## The 386 (TODO 1, under way)
 
 `../esp32emu/components/x86/x386.c`, an engine of its own beside the
@@ -1641,7 +1655,8 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
   core 1 at ~99%. Drawing all the time it doesn't keep up: Control
   Panel's Desktop, Mystify's Test (lines through VGA.DRV, the VGA's
   planar callbacks) 79% (70-85, 30 readings, core 1 100%), Flying Windows
-  (bitmaps) 95-97% (core 1 100%, core 0 71-79% drawing the panel). At 8
+  (bitmaps) 95-97% (core 1 100%, core 0 71-79% drawing the panel; 98.1%
+  and core 0 58% with the presenter's second strip, the same day). At 8
   MHz Mystify runs at 99.7% (96-102, core 1 95%). Mystify's profile at
   12 MHz: the bookkeeping after every instruction ~30% of core 1
   (`queue_time()` 14%, `execute()`, `run_body()`), the VGA's callbacks
