@@ -948,8 +948,20 @@ Media Player plays CHIMES.WAV through the Sound Blaster (21,739 Hz,
 auto-init) and CANYON.MID on the OPL2 (2-4 of its 9 channels, rhythm
 mode).
 
-`WINNT351.hdd` in `~/sdlemu/pc` (Machine 386, Video VGA, 640 KB + 31 MB,
-Network on; `C:\SP5D` kept for reapplying SP5 after adding components).
+The Video Seven (the user's request, the same day; sdlpc's Video row to
+"Video 7", NT's VGA driver runs on it meanwhile): Control Panel > Display
+> Change Display Type > Change, "Video Seven VRAM II" from `D:\I386`
+(V7VRAM.SYS, as NT 4.0's; SP5 has no newer one), a restart, "Invalid
+Display Settings" and then List All Modes: 640 x 480, 800 x 600 and 1024 x
+768 in 16 and 256 colours. 1024 x 768 x 256's Test bitmap whole (the
+three frames, the gradients and line patterns, arrows on every edge; BIOS
+mode 6Ah), then the desktop at it after a restart, the pointer in
+hardware following the mouse. No emulator change: NT 4.0's four Video
+Seven fixes cover NT 3.51's driver.
+
+`WINNT351.hdd` in `~/sdlemu/pc` (Machine 386, Video 7, 640 KB + 31 MB,
+Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
+`WINNT351-vga.hdd` the one before, with the VGA driver).
 Not yet: a smoke test, the netcard message.
 
 ## Testing
