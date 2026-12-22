@@ -200,7 +200,10 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    core 1 90-92% against 72-76% before (the host had said 3% more: the P4
    pays ~50% more an instruction), Windows 3.1 at 92-95% there; the same
    day the queue without branches and one-lookup descriptor reads, the
-   clocks unchanged: 88-89% and 97-98% (CLAUDE.md; the rest an open item). Left: that, and
+   clocks unchanged: 88-89%, and Windows 3.1 at 100% once settled (the
+   97-98% and 92-95% were read in its first minute; core 1 ~99%, protected
+   mode's segment loads 0.6 points cheaper the same day: CLAUDE.md; the
+   rest an open item). Left: that, and
    the ISA bus's video memory (the 286 has no slow window: TOPBENCH's
    video test 2x fast at 12 MHz; not done 2026-12-22: the 386's charge per
    access would go into the 286's hottest path, so off the boards only,

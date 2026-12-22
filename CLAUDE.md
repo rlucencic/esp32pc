@@ -392,6 +392,36 @@ queue's end) bought nothing on the board; `seg_window()`'s walk cut to the
 limits with more of the base in its hash cost more (3.4 -> 4.1%), reverted.
 Not yet: the MaTouch's 6 MHz (68% before).
 
+Measured again later that day, settled: the 97-98% (and the 92-95%
+before it) had been read in Windows' first minute, while it still
+loaded. Two minutes after `win`, the committed firmware's idle runs at
+100% at 12 MHz (the status every 2 s, 60 readings: 50 at 100, 5 at 98, 3
+at 99, 2 at 101; core 1 99.3%). The 98s and 99s come at 8 MHz too, with
+a third of core 1 idle (4 of 30 at 98): the once-a-second count's
+jitter, made up by 101s and 102s, not the CPU. At 12 MHz Windows leaves
+core 1 no headroom. Compare builds by core 1's load at 8 MHz (30
+readings two minutes after `win`, sd ~0.7), not by the speed at 12.
+Then protected mode's segment loads (Windows' idle round, ~220
+instructions: INT 28h and INT 2Fh AX=1689h, a segment load in 7
+instructions, and DOSX's way back to real mode, a triple fault: ~600
+286 resets a second): the windows by base kept across a reset
+(`x86_reset()` had emptied them: two thirds of `seg_window()`'s walks),
+128 of them by base from bit 5 (Windows' bases start at 16 bytes, a
+quarter at 32: 1,459 walks in 200 frames against 20,007), a load that
+changes nothing keeping its window and CS's code window (a third of
+Windows' loads: far calls and returns within a segment, PUSH DS ... POP
+DS), `read_desc_at()`'s rare path out of line. Core 1 at 8 MHz 64.6% ->
+64.0%, the clocks the same (the checks above, `trace.S` too). What
+bought nothing, each measured so: the protected-mode helpers in internal
+RAM (~4 KB), and even `run_286()` itself back in PSRAM (64.1%: the
+"flash" code runs from PSRAM through the same 256 KB L2 cache,
+`CONFIG_SPIRAM_XIP_FROM_PSRAM`); the opcode switch's range test (a taken
+branch every instruction) gone by `__builtin_unreachable()`, the queue's
+jump test by a mask, the TF and resync tests as one (63.9%). Windows'
+cost is its memory: the opcode fetch from guest RAM in PSRAM is the
+hottest line. Working the windows out at the load instead found a bug
+(open items: the first access's parity).
+
 ## The 386 (TODO 1, under way)
 
 `../esp32emu/components/x86/x386.c`, an engine of its own beside the
@@ -752,7 +782,8 @@ description "Super VGA (800x600, 16 colors)"): `WIN31SVGA.hdd` on the
 Tab5's card. Checked there: Program Manager, the Window menu, Solitaire,
 Exit Windows; the panel shows 960 x 720, centred; 3613 KB free as with
 the VGA; 90% of real time before the queue's rewrite the same day (core 1
-100%, as the VGA's 92-95% then: "The 286's time"; not measured again);
+100%; read in Windows' first minute as the VGA's 92-95% then, which
+settled is 100%: "The 286's time"; not measured again);
 PSRAM 10.4 -> 6.2 MB free.
 
 ## The CD-ROM (sdlpc's, 2026-12-21)
@@ -1605,16 +1636,29 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
 
 ## Open items (the phases in docs/architecture.md)
 
-- **The 286's queue costs the Tab5's 12 MHz** (found 2026-12-22, "The
-  286's time"): Windows 3.1 idles at 97-98% there (92-95% before the same
-  day's work), core 1 at 100%; the benchmark's core 1 88-89% (72-76%
-  before 2026-12-19). What's left: each data access's `busy` count (a
+- **Windows 3.1 leaves the Tab5's 12 MHz no headroom** (2026-12-22, "The
+  286's time"): its idle runs at 100% once settled, core 1 at ~99%; a
+  heavier Windows load (GDI drawing through the VGA's planar callbacks)
+  may fall below real time, not measured. The benchmark's core 1 88-89%
+  (72-76% before the queue, 2026-12-19). What's left: each data access's `busy` count (a
   load, an add and a store; deferring its wait states would need them
   committed before every I/O access, fault and budget check), protected
   mode's segment loads (~20% of Windows' idle: `pm_return`, `set_seg`,
-  `seg_window`, `read_desc_at`). Any change must keep the clocks (`ssts -t`,
-  host runs with `time()` pinned compared byte for byte). The MaTouch's
-  6 MHz not measured since.
+  `seg_window`, `read_desc_at`), the opcode fetch from PSRAM. Any change
+  must keep the clocks (`ssts -t`, host runs with `time()` pinned compared
+  byte for byte). The MaTouch's 6 MHz not measured since.
+
+- **The first word access after a segment load pays the old segment's
+  parity** (found 2026-12-22): `raw_rd16_()`/`raw_wr16_()` charge
+  `wait[p & 1]` and `busy` by `g->host + off` before they test the
+  window, and a load leaves `host` the last segment's (`seg_stale()`
+  clears only the limits), so that one access pays an odd address's wait
+  state by the old base's parity, not its own (the 286 and the 8086; the
+  8088's are the same either way). Seen when windows were worked out at
+  the load: OS/2 1.1 at 8 MHz ended elsewhere, 76 bytes of memory
+  different. A fix (`host` the base's parity in `seg_stale()`: a host
+  address and its linear address share it) changes the clocks:
+  TOPBENCH's comparison again (the Linux PC).
 
 - **The benchmark floppy freezes the MaTouch** (found 2026-12-04, the
   firmware before the 386's work too): booting `tools/bench.sh`'s floppy
