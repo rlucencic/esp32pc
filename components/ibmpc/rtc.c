@@ -4,9 +4,11 @@
  * 70h selects a register (bit 7 masks the NMI), 71h reads or writes it.
  * The time and date (00h-09h, 32h the century) come from the board's
  * clock, BCD or binary and 12 or 24 hours as register B says; setting them
- * leaves the board's clock alone. Register A's rate and B's periodic
- * interrupt give IRQ 8 (C says which, and reading it lets the next one
- * through), A's update-in-progress bit shows before each second's update,
+ * leaves the board's clock alone. IRQ 8 from B's periodic (A's rate),
+ * update-ended (each second) and alarm interrupts, C's flags saying which
+ * (reading C clears them and lets the next one through; OS/2 1.x's clock
+ * moves on at the update-ended one: without it its time stood still), A's
+ * update-in-progress bit shows before each second's update,
  * D says the battery is good. The rest is the CMOS RAM, filled
  * at each reset from the machine: the floppy drives (1.44 MB), the hard
  * disks (type 47, user defined), the equipment, the memory sizes, the
@@ -32,6 +34,7 @@ static time_t rtc_time(void)
     return machine > board ? machine : board;
 }
 static uint64_t s_next;             /* the next periodic interrupt (CPU clocks), NEVER */
+static uint64_t s_update;           /* the next second's update (CPU clocks), NEVER */
 
 static uint8_t to_bcd(int v)
 {
@@ -83,6 +86,49 @@ static void plan(void)
     if (p) {
         pc_schedule(s_next);
     }
+}
+
+/* The next second's update, while B asks for its interrupt or the alarm's
+ * and the clock runs (A's divider on, B's SET off): at each of the reset's
+ * whole seconds, where A's update-in-progress bit ends
+ */
+static void plan_update(void)
+{
+    if (!(s_ram[0x0B] & 0x30) || (s_ram[0x0B] & 0x80) || (s_ram[0x0A] & 0x70) != 0x20) {
+        s_update = NEVER;
+        return;
+    }
+    s_update = s_epoch_clk + ((pc_now() - s_epoch_clk) / pc.hz + 1) * pc.hz;
+    pc_schedule(s_update);
+}
+
+/* C's flags (PF, AF, UF: B's PIE, AIE, UIE line up with them): IRQ 8 when
+ * one B enables comes while IRQF is clear
+ */
+static void raise_flags(uint8_t flags)
+{
+    bool pending = s_ram[0x0C] & 0x80;
+    s_ram[0x0C] |= flags;
+    if (!pending && (s_ram[0x0C] & s_ram[0x0B] & 0x70)) {
+        s_ram[0x0C] |= 0x80;        /* IRQF */
+        pic_irq(8, true);
+        pic_irq(8, false);
+    }
+}
+
+/* The alarm's hours, minutes and seconds (1, 3, 5; C0h-FFh: any) the time's */
+static bool alarm_now(void)
+{
+    time_t t = rtc_time();
+    struct tm tm;
+    localtime_r(&t, &tm);
+    for (int reg = 0; reg <= 4; reg += 2) {
+        uint8_t a = s_ram[reg + 1];
+        if ((a & 0xC0) != 0xC0 && clock_value(reg, &tm) != a) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static void checksum(void)
@@ -144,6 +190,7 @@ void rtc_reset(void)
     checksum();
     s_index = 0;
     s_next = NEVER;
+    s_update = NEVER;
 }
 
 uint8_t rtc_shutdown_code(void)
@@ -158,23 +205,25 @@ void rtc_set_shutdown_code(uint8_t v)
 
 uint64_t rtc_next_event(void)
 {
-    return s_next;
+    return s_next < s_update ? s_next : s_update;
 }
 
 void rtc_event(uint64_t now)
 {
-    if (s_next == NEVER || now < s_next) {
-        return;
+    if (s_next != NEVER && now >= s_next) {
+        raise_flags(0x40);          /* PF */
+        uint32_t p = period();
+        s_next = p ? s_next + p : NEVER;
+        if (p && s_next <= now) {
+            s_next = now + p;
+        }
     }
-    if (!(s_ram[0x0C] & 0x80)) {    /* the last one was read: the next goes through */
-        s_ram[0x0C] |= 0xC0;        /* IRQF, PF */
-        pic_irq(8, true);
-        pic_irq(8, false);
-    }
-    uint32_t p = period();
-    s_next = p ? s_next + p : NEVER;
-    if (p && s_next <= now) {
-        s_next = now + p;
+    if (s_update != NEVER && now >= s_update) {
+        raise_flags((uint8_t)(0x10 | (alarm_now() ? 0x20 : 0)));   /* UF, AF */
+        s_update += pc.hz;
+        if (s_update <= now) {
+            plan_update();
+        }
     }
 }
 
@@ -220,5 +269,6 @@ void rtc_write(int port, uint8_t v)
     s_ram[reg] = v;
     if (reg == 0x0A || reg == 0x0B) {
         plan();
+        plan_update();
     }
 }

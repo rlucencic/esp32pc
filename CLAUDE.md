@@ -56,7 +56,7 @@ shared with the other projects: after another one, a full `flash`.
 | `components/ibmpc/` | The PC, platform independent (`include/pc.h`); `host/` its host build |
 | `components/ibmpc/pc.c` | Memory map, I/O ports (the XT decodes 10 bits, 32-port blocks below 100h), the frame loop and its events |
 | `pic.c`, `pit.c`, `ppi.c`, `keyboard.c` | 8259 (the AT's two cascaded), 8253 (worked out from the time when read), the XT's 8255 and keyboard port, the keyboard itself (set 1, typematic, typing) |
-| `kbc.c`, `rtc.c` | The AT's 8042 (command byte, A20 gate, CPU reset, the keyboard's answers) and port 61h (refresh toggle); the MC146818 clock and CMOS RAM (time from the board's clock, update-in-progress, periodic IRQ 8, the shutdown byte) |
+| `kbc.c`, `rtc.c` | The AT's 8042 (command byte, A20 gate, CPU reset, the keyboard's answers) and port 61h (refresh toggle); the MC146818 clock and CMOS RAM (time from the board's clock, update-in-progress, IRQ 8's periodic, update-ended and alarm interrupts (the last two since 2026-12-22: OS/2's clock waits for update-ended and stood still), the shutdown byte) |
 | `dma.c`, `fdc.c` | The 8237s (the AT's second, page registers, the XT's refresh counting on channel 0) and the 765 through `../esp32emu/components/upd765` (DMA, IRQ 6, four units) |
 | `hdc.c` | The AT's hard disk controller: the WD1003's task file as IDE drives answer it (1F0h-1F7h, 3F6h, IRQ 14; CHS and LBA, multiple, identify) |
 | `atapi.c` | Off the boards: an ATAPI CD-ROM, the secondary IDE channel's master (170h-177h, 376h, IRQ 15), an ISO image's 2048-byte blocks through PIO packets |
