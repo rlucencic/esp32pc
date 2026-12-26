@@ -228,6 +228,55 @@ rm_back:
     CHECKW(t_p16dp, env16 + 10, A(dval))
     CHECKW(t_p16ds, env16 + 12, DATA32)
 
+    /* ---- unsupported 80-bit formats (unnormal, pseudo-NaN/inf/zero): IE on 387 ---- */
+    fninit
+    fldt A(unnorm)
+    fxam
+    fnstsw A(w)
+    movw A(w), %ax
+    andw $0x4501, %ax               /* C3 C2 C0 and IE: 0000 (unsupported, no IE) */
+    CHECK(t_fxam_un, 0x0000)
+    fld1
+    faddp %st, %st(1)               /* 1 + unnormal -> IE, indefinite */
+    fnstsw A(w)
+    fstpt A(tmp80)
+    movw A(w), %ax
+    andw $0x0001, %ax
+    CHECK(t_add_un, 0x0001)
+    CHECKW(t_add_un_e, tmp80 + 8, 0xFFFF)
+
+    fninit
+    fldt A(pnan)
+    fxam
+    fnstsw A(w)
+    movw A(w), %ax
+    andw $0x4501, %ax               /* FXAM pseudo-NaN: unsupported (0), no IE */
+    CHECK(t_fxam_pn, 0x0000)
+    fld1
+    fucompp                         /* even FUCOM raises IE on pseudo-NaN */
+    fnstsw A(w)
+    movw A(w), %ax
+    andw $0x4501, %ax
+    CHECK(t_ucom_pn, 0x4501)
+
+    fninit
+    fldt A(pinf)
+    fistps A(w)                     /* pseudo-inf -> IE + 0x8000 */
+    fnstsw A(l)
+    movw A(l), %ax
+    andw $0x0001, %ax
+    CHECK(t_ist_pi, 0x0001)
+    CHECKW(t_ist_piv, w, 0x8000)
+
+    fninit
+    fldt A(pzero)
+    fsqrt                           /* pseudo-zero -> IE */
+    fnstsw A(w)
+    fstp %st(0)
+    movw A(w), %ax
+    andw $0x0001, %ax
+    CHECK(t_sqrt_pz, 0x0001)
+
     movw $A(t_bads), %si
     call print
     movw A(bads), %ax
@@ -267,6 +316,15 @@ big:        .quad 0x8000000000000000    /* 2^63 */
             .word 0x403E
 qnan:       .quad 0xC000000000000000
             .word 0x7FFF
+unnorm:     .quad 0x4000000000000000    /* exp=3FFF, J=0, frac!=0 (unnormal) */
+            .word 0x3FFF
+pnan:       .quad 0x4000000000000001    /* exp=7FFF, J=0, frac!=0 (pseudo-NaN) */
+            .word 0x7FFF
+pinf:       .quad 0x0000000000000000    /* exp=7FFF, J=0, frac=0 (pseudo-inf) */
+            .word 0x7FFF
+pzero:      .quad 0x0000000000000000    /* exp=3FFF, J=0, frac=0 (pseudo-zero) */
+            .word 0x3FFF
+tmp80:      .space 10
 bads:       .word 0
 w:          .word 0
 l:          .long 0
@@ -325,6 +383,14 @@ t_p16ip:    .asciz "PM env 14, IP: "
 t_p16cs:    .asciz "CS: "
 t_p16dp:    .asciz "operand: "
 t_p16ds:    .asciz "DS: "
+t_fxam_un:  .asciz "FXAM unnormal: "
+t_add_un:   .asciz "FADD unnormal, IE: "
+t_add_un_e: .asciz "FADD unnormal, exp: "
+t_fxam_pn:  .asciz "FXAM pseudo-NaN: "
+t_ucom_pn:  .asciz "FUCOM pseudo-NaN: "
+t_ist_pi:   .asciz "FISTP pseudo-inf, IE: "
+t_ist_piv:  .asciz "FISTP pseudo-inf, val: "
+t_sqrt_pz:  .asciz "FSQRT pseudo-zero, IE: "
 t_bads:     .asciz "BADs: "
 s_ok:       .asciz " OK"
 s_bad:      .asciz " BAD"

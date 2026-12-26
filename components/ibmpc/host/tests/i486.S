@@ -68,6 +68,12 @@ main:
     movw $0, A(x_cpuid) + 6
     movw $0, A(x_cpuid) + 8
     movw $0, A(x_cpuid) + 10
+    movw $6, A(x_cr4)
+    movw $0xEEEE, A(x_cr4) + 2
+    movw $0, A(x_cr4) + 4
+    movw $6, A(x_cr4) + 6
+    movw $0xEEEE, A(x_cr4) + 8
+    movw $0, A(x_cr4) + 10
 1:  movl %cr0, %eax                     /* ET set, CD and NW cleared by the BIOS */
     movl %eax, %ebx
     andl $0x10, %eax
@@ -169,6 +175,23 @@ pm32:
     DONE(t_id1, r_tmp)
     movw %si, A(r_cpuid) + 8
     movw %di, A(r_cpuid) + 10
+
+    /* ---- CR4 (on DX2 with CPUID/VME) ---- */
+    xorl %esi, %esi
+    TRY(t_cr4r) movl %cr4, %eax
+    movl $3, %eax
+    movl %eax, %cr4
+    movl %cr4, %esi
+    DONE(t_cr4r, r_cr4)
+    movw %si, A(r_cr4) + 4
+    movl $0x100, %eax                   /* reserved bit -> #GP(0) */
+    TRY(t_cr4g) movl %eax, %cr4
+    DONE(t_cr4g, r_cr4 + 6)
+    xorl %eax, %eax
+    TRY(t_cr4z) movl %eax, %cr4
+    movl %cr4, %esi
+    DONE(t_cr4z, r_tmp)
+    movw %si, A(r_cr4) + 10
 
     /* ---- Paging: INVLPG, WP ---- */
     cld
@@ -403,6 +426,7 @@ checks:
     CHECK(t_xadd, r_xadd, 4, x_xadd)
     CHECK(t_cmpx, r_cmpx, 4, x_cmpx)
     CHECK(t_cpuid, r_cpuid, 6, x_cpuid)
+    CHECK(t_cr4, r_cr4, 6, x_cr4)
     CHECK(t_tlb, r_tlb, 6, x_tlb)
     CHECK(t_wp, r_wp, 5, x_wp)
     CHECK(t_cache, r_cache, 6, x_cache)
@@ -420,6 +444,7 @@ t_bswap:  .asciz "BSWAP:"
 t_xadd:   .asciz "XADD m, EAX; EBX, ECX:"
 t_cmpx:   .asciz "CMPXCHG equal: m, ZF; not: EAX, ZF:"
 t_cpuid:  .asciz "CPUID 0: EAX, EBX; 1: EAX, EDX:"
+t_cr4:    .asciz "CR4 VME|PVI, reserved (13, 0), clear:"
 t_tlb:    .asciz "INVLPG: before, PTE changed, after:"
 t_wp:     .asciz "WP clear, set (14, 3), the page:"
 t_cache:  .asciz "INVD, WBINVD, INVD ring 3 (13, 0):"
@@ -434,7 +459,8 @@ x_cr0:    .word 0x0010, 0, 13, 0, 0x0020, 0x0005
 x_bswap:  .word 0x3412, 0x7856
 x_xadd:   .word 12, 7, 7, 3
 x_cmpx:   .word 9, 1, 9, 0
-x_cpuid:  .word 0xFFFF, 0xFFFF, 1, 0x6547, 0x0435, 1
+x_cpuid:  .word 0xFFFF, 0xFFFF, 1, 0x6547, 0x0435, 3
+x_cr4:    .word 0xFFFF, 0xFFFF, 3, 13, 0, 0
 x_tlb:    .word 0x1111, 0x1111, 0x1111, 0x1111, 0x2222, 0x2222
 x_wp:     .word 0xFFFF, 0xFFFF, 14, 3, 0x3333
 x_cache:  .word 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 13, 0
@@ -448,6 +474,7 @@ r_bswap:  .word 0, 0
 r_xadd:   .word 0, 0, 0, 0
 r_cmpx:   .word 0, 0, 0, 0
 r_cpuid:  .word 0, 0, 0, 0, 0, 0
+r_cr4:    .word 0, 0, 0, 0, 0, 0
 r_tlb:    .word 0, 0, 0, 0, 0, 0
 r_wp:     .word 0, 0, 0, 0, 0, 0
 r_cache:  .word 0, 0, 0, 0, 0, 0

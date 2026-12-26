@@ -77,8 +77,12 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      Done 2026-12-04 (CLAUDE.md, "The 386"): `fpu387.S` all 39, `fpu.S` on
      the 386 too (affine), QBasic's functions in DOS and in a DOS box under
      386 Enhanced Mode; FPREM's C1 and C3 had been swapped (the 287's too).
-     Left: the 387's IE on unnormals and pseudo-NaNs (the 287 takes them),
-     its clocks (with the time step), the board's Coprocessor row.
+     Done 2026-12-26: 387+ unsupported extended-precision encodings
+     (unnormal, pseudo-zero, pseudo-infinity, pseudo-NaN) now raise `IE`
+     across arithmetic, comparisons (including `FUCOM`), conversions, and
+     transcendentals, and report `0` (unsupported) in `FXAM` (`esp32emu`
+     `x87.c`, checked by `fpu387.S`, `fpu.S` on 286/386). Left: its clocks
+     (with the time step), the board's Coprocessor row.
    - **Time and addresses**: the 386's clocks (Intel's 386DX tables); the
      DX's 32-bit bus (a misaligned doubleword two transfers), the SX's
      16-bit one (every doubleword two, its code 16 bits at a time); wait
@@ -265,8 +269,12 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    `esc_fpu()`), `PTE_PCD` (page-cache disable) tracking in `tlb_t` /
    `rd_slow()` / `read_uncached()`, and verified live 80486DX2 32-bit
    `emudbg` pause/regs/step against `sdlpc`.
-   Left: interactive VS Code stepping, VME and CR4 (the later 486s'), a jump
-   into a line's end. Small to medium.
+   Done 2026-12-26: added `CR4` (`CR4.VME`, `CR4.PVI`, `#GP(0)` on reserved
+   bits, `#UD` on non-DX2), `EFLAGS.VIF`/`VIP`, `CPUID` leaf 1 VME bit, and
+   VME/PVI handling for `CLI`, `STI`, `PUSHF`, `POPF`, `IRET`, and `INT n`
+   via the 32-bit TSS interrupt redirection bitmap (`esp32emu` `x386.c`,
+   checked by `i486.S` on DX2/DX and `vme.S` 8/8 OK, `v86.S` 6/6 OK).
+   Left: interactive VS Code stepping, a jump into a line's end. Small to medium.
 
 7. **Windows 95 on the 486, and a CD-ROM (sdlpc's; none on the boards).**
    Done 2026-12-21: Windows 95 RTM installed on the DX2-66 (`WIN95V7.hdd`,
