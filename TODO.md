@@ -308,7 +308,15 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
      A: and B: out of MS-DOS compatibility mode since 2026-12-22 (the
      BIOS's diskette service at INT 40h turning the motor on, as HSFLOP's
      probe wants: CLAUDE.md, "Windows 98 SE").
-   - Audio CDs (CUE/BIN); the NE2000 on the boards.
+   - Done 2026-12-26: Audio CDs (CUE/BIN) in `atapi.c` and `sdlpc`: single-
+     and multi-BIN `.cue` parsing (`AUDIO`, `MODE1/2048`, `MODE1/2352`,
+     `MODE2/2352`, `PREGAP`, `INDEX 00/01`), multi-track `READ TOC` (`0x43`),
+     live `READ SUB-CHANNEL` (`0x42`), `PLAY AUDIO (10)` (`0x45`), `PLAY
+     AUDIO MSF` (`0x47`), `PAUSE/RESUME` (`0x4B`), `STOP PLAY/SCAN` (`0x4E`),
+     `MODE SENSE/SELECT(10)` audio control page `0x0E` (L/R volume) and
+     capabilities page `0x2A`, and 44.1 kHz stereo CD-DA mixing in
+     `speaker.c` (`atapi_audio_test`: 34/34 checks). Left: the NE2000 on
+     the boards.
 8. **Windows NT 4.0 on the 486 (sdlpc's; none on the boards).** The user's
    request (2026-12-21): try Windows NT 4.0 from archive.org's
    https://archive.org/details/win-nt-4-en-sp-6.-nt-4-alive (English, Service

@@ -131,6 +131,9 @@ int pc_audio_render(int16_t *dst, int frames)
         dst[2 * i + 1] = s_ring[k + 1];
     }
     sound_mix(dst, n, s_read);      /* the AdLib's music */
+#ifndef ESP_PLATFORM
+    atapi_audio_mix(dst, n);        /* CD-DA audio */
+#endif
     s_read += (uint32_t)n;
     return n;
 }

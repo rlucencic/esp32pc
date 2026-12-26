@@ -220,6 +220,7 @@ uint16_t atapi_read_word(void);
 void atapi_write_word(uint16_t v);
 uint64_t atapi_next_event(void);
 void atapi_event(uint64_t now);
+void atapi_audio_mix(int16_t *dst, int n);
 #endif
 /* The NE2000 (300h-31Fh, IRQ 3; ne2000.c, off the boards) */
 #ifndef ESP_PLATFORM
