@@ -355,10 +355,11 @@ bool pc_init(const pc_config_t *cfg)
              * them); the DX2's core at twice the bus's clock. The ISA bus's
              * video memory as the 386's, less the first transfer
              */
-            const int mul = cfg->cpu == X86_80486DX2 ? 2 : 1;
+            const int mul = cfg->cpu >= X86_80486DX2 ? 2 : 1;
             const uint32_t bus_hz = cfg->cpu_hz / (uint32_t)mul;
-            const int first = pc_bus_clocks(bus_hz, 90, 2), burst = pc_bus_clocks(bus_hz, 60, 1);
-            x86_set_cache_bus(&pc.cpu, first * mul, burst * mul, pc_bus_clocks(bus_hz, 90, 2) * mul);
+            const int first = pc_bus_clocks(bus_hz, X86_ISP5(cfg->cpu) ? 60 : 90, 2);
+            const int burst = pc_bus_clocks(bus_hz, X86_ISP5(cfg->cpu) ? 30 : 60, 1);
+            x86_set_cache_bus(&pc.cpu, first * mul, burst * mul, first * mul);
             int slow = (int)((cfg->cpu_hz / 1000 * 360 + 500000) / 1000000) - first * mul;
             x86_set_slow(&pc.cpu, 0xA0000, 0x20000, slow > 0 ? slow : 0);
         }
@@ -392,7 +393,8 @@ const char *pc_cpu_name(x86_model_t cpu)
     case X86_80386SX: return "80386SX";
     case X86_80486: return "80486DX";
     case X86_80486SX: return "80486SX";
-    default: return "80486DX2";
+    case X86_80486DX2: return "80486DX2";
+    default: return "Pentium";
     }
 }
 

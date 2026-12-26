@@ -207,7 +207,7 @@ int main(int argc, char **argv)
         const char *cpu = getenv("PC_CPU") ? getenv("PC_CPU") : "";
         s_cfg.cpu = !strcmp(cpu, "386") ? X86_80386 : !strcmp(cpu, "386sx") ? X86_80386SX :
                     !strcmp(cpu, "486") ? X86_80486 : !strcmp(cpu, "486sx") ? X86_80486SX :
-                    !strcmp(cpu, "486dx2") ? X86_80486DX2 : X86_80286;
+                    !strcmp(cpu, "486dx2") ? X86_80486DX2 : !strcmp(cpu, "pentium") ? X86_PENTIUM : X86_80286;
         s_cfg.cpu_hz = (uint32_t)(getenv("PC_MHZ") ? atoi(getenv("PC_MHZ")) : 6) * 1000000;
         s_cfg.ext_kb = getenv("PC_EXT") ? (uint32_t)atoi(getenv("PC_EXT")) : 1024;
     }
