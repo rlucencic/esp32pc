@@ -396,7 +396,9 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    signed/unsigned, `0xD5`/`0xD6`/`0xD9` 16-bit pause/continue/exit,
    `0xE3` copyright string, `0xF3` 16-bit IRQ), CT1745 mixer (`224h`/`225h`,
    master/voice/FM L/R volume, SB Pro aliases, IRQ `0x80`, DMA `0x81`, IRQ
-   status `0x82`), MPU-401 UART MIDI (`330h`/`331h`), separate 8-bit/16-bit
-   IRQ ack (`22Eh`/`22Fh`), and stereo `sound_sample()`. Checked:
-   `sb16_test` (122/122 checks), `sound.S` (SB 2.01 regression, all OK),
-   `atapi_audio_test` (34/34), and Pi 5 `pc-win98` / `pc-pentium` smoke tests.
+   status `0x82`), YMF262 OPL3 stereo FM (`opl3.c`: 18 ch, 4-op pairs, 8
+   waveforms, bank 0/1 at `388h-38Bh`/`220h-223h`), MPU-401 UART MIDI
+   (`330h`/`331h`), separate 8-bit/16-bit IRQ ack (`22Eh`/`22Fh`), and
+   stereo `sound_sample()`. Checked: `sb16_test` (129/129 checks),
+   `sound.S` (SB 2.01 / OPL2 regression, all OK), `atapi_audio_test`
+   (34/34), and Pi 5 `pc-win98` / `pc-pentium` smoke tests.

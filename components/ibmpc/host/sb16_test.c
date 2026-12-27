@@ -103,6 +103,31 @@ static void setup_dma8_ch1(uint32_t phys, uint16_t bytes, bool auto_init)
     dma_write(0x0A, 0x01);                          /* unmask ch 1 */
 }
 
+static void opl_wr0(uint8_t reg, uint8_t val)
+{
+    io_out(0x388, reg);
+    io_out(0x389, val);
+}
+
+static void opl_wr1(uint8_t reg, uint8_t val)
+{
+    io_out(0x38A, reg);
+    io_out(0x38B, val);
+}
+
+static void peak_stereo(const int16_t *pcm, int frames, int *pl, int *pr)
+{
+    int ml = 0, mr = 0;
+    for (int i = 0; i < frames; i++) {
+        int al = pcm[2 * i] < 0 ? -pcm[2 * i] : pcm[2 * i];
+        int ar = pcm[2 * i + 1] < 0 ? -pcm[2 * i + 1] : pcm[2 * i + 1];
+        if (al > ml) ml = al;
+        if (ar > mr) mr = ar;
+    }
+    *pl = ml;
+    *pr = mr;
+}
+
 int main(void)
 {
     uint8_t *ram = NULL;
@@ -253,9 +278,65 @@ int main(void)
     io_out(0x330, 0x80);                            /* ignored outside UART mode */
     CHECK(s_midi_n == 3, "MPU-401 data ignored when not in UART mode");
 
-    /* 9. Verify sb16=false preserves SB 2.01 version and unmaps MPU-401 */
+    /* 9. OPL3 (YMF262) detection, Bank 0/1 stereo panning, 4-op mode, and mixer FM L/R */
+    CHECK((io_in(0x388) & 0x06) == 0x00, "OPL3 status low bits == 0x00 at 0x388");
+    CHECK((io_in(0x220) & 0x06) == 0x00, "OPL3 status low bits == 0x00 at 0x220");
+    opl_wr1(0x05, 0x01);                            /* NEW=1 (enable OPL3 mode) */
+
+    /* Bank 0 ch 0: Left-only (0xC0 = 0x10), fast attack, sustain, 440 Hz */
+    opl_wr0(0x20, 0x21); opl_wr0(0x40, 0x3F);       /* mod silent */
+    opl_wr0(0x60, 0xF0); opl_wr0(0x80, 0x0F);
+    opl_wr0(0x23, 0x21); opl_wr0(0x43, 0x00);       /* carrier full */
+    opl_wr0(0x63, 0xF0); opl_wr0(0x83, 0x0F);
+    opl_wr0(0xC0, 0x10);                            /* Left only */
+    opl_wr0(0xA0, 0x41); opl_wr0(0xB0, 0x32);       /* key-on */
+    advance_samples(200);
+    int pl = 0, pr = 0;
+    got = pc_audio_render(pcm, 256);
+    peak_stereo(pcm, got, &pl, &pr);
+    CHECK(pl > 1000 && pr == 0, "OPL3 Bank 0 Left-only panning produces L only");
+    opl_wr0(0xB0, 0x12);                            /* key-off */
+    advance_samples(200);
+    pc_audio_render(pcm, 256);
+
+    /* Bank 1 ch 0 (ch 9) via 0x222/0x223: Right-only (0x1C0 = 0x20), waveform 6 (square) */
+    io_out(0x222, 0x23); io_out(0x223, 0x21);
+    io_out(0x222, 0x43); io_out(0x223, 0x00);
+    io_out(0x222, 0x63); io_out(0x223, 0xF0);
+    io_out(0x222, 0x83); io_out(0x223, 0x0F);
+    io_out(0x222, 0xE3); io_out(0x223, 0x06);       /* OPL3 square waveform */
+    io_out(0x222, 0xC0); io_out(0x223, 0x20);       /* Right only */
+    io_out(0x222, 0xA0); io_out(0x223, 0x41);
+    io_out(0x222, 0xB0); io_out(0x223, 0x32);       /* key-on */
+    advance_samples(200);
+    got = pc_audio_render(pcm, 256);
+    peak_stereo(pcm, got, &pl, &pr);
+    CHECK(pl == 0 && pr > 1000, "OPL3 Bank 1 Right-only square wave produces R only");
+    io_out(0x222, 0xB0); io_out(0x223, 0x12);       /* key-off */
+    advance_samples(200);
+    pc_audio_render(pcm, 256);
+
+    /* 4-operator FM pair 0 (ch 0 + ch 3), both L+R, then mute FM Left via mixer 0x34 */
+    opl_wr1(0x04, 0x01);                            /* 4-op enable on ch 0+3 */
+    opl_wr0(0x2B, 0x21); opl_wr0(0x4B, 0x00);       /* ch 3 carrier full */
+    opl_wr0(0x6B, 0xF0); opl_wr0(0x8B, 0x0F);
+    opl_wr0(0xC0, 0x30); opl_wr0(0xC3, 0x00);       /* FM-FM, L+R */
+    opl_wr0(0xA0, 0x41); opl_wr0(0xB0, 0x32);       /* key-on 4-op pair */
+    advance_samples(200);
+    got = pc_audio_render(pcm, 256);
+    peak_stereo(pcm, got, &pl, &pr);
+    CHECK(pl > 1000 && pr > 1000, "OPL3 4-op mode produces L and R output");
+    mix_wr(0x34, 0x00);                             /* mute FM Left */
+    advance_samples(200);
+    got = pc_audio_render(pcm, 256);
+    peak_stereo(pcm, got, &pl, &pr);
+    CHECK(pl == 0 && pr > 1000, "CT1745 mixer 0x34=0 mutes FM Left while FM Right plays");
+    mix_wr(0x34, 0xF8);
+
+    /* 10. Verify sb16=false preserves SB 2.01 version, OPL2 0x06 status, and unmaps MPU-401 */
     cfg.sb16 = false;
     CHECK(pc_init(&cfg), "pc_init with sb16=false");
+    CHECK((io_in(0x388) & 0x06) == 0x06, "OPL2 status low bits == 0x06 when sb16=false");
     uint8_t dummy = 0;
     CHECK(!sound_in(0x331, &dummy), "MPU-401 unmapped when sb16=false");
     io_out(0x226, 1);

@@ -29,6 +29,9 @@
  */
 #include "pc_internal.h"
 #include "emu8950.h"
+#ifndef ESP_PLATFORM
+#include "opl3.h"
+#endif
 
 #define OPL_CLOCK       3579545
 #define OPL_RATE        (OPL_CLOCK / 72)                /* 49,716 Hz */
@@ -43,14 +46,14 @@
 /* ---- The OPL2: the machine's side ---- */
 
 static struct {
-    uint8_t index;
+    uint16_t index;                 /* 0x000-0x0FF bank 0, 0x100-0x1FF bank 1 (OPL3) */
     uint8_t status;                 /* IRQ, timer 1, timer 2 (bits 7-5) */
-    uint8_t reg[256];               /* as written (a resync's copy) */
+    uint8_t reg[512];               /* as written (a resync's copy) */
     bool t1_on, t2_on;
     uint64_t t1_start, t2_start;    /* CPU clocks */
 } o;
 
-/* The writes for the speaker's task: reg 0x100 resets the chip */
+/* The writes for the speaker's task: reg 0x200 resets the chip */
 static struct {
     uint32_t stamp;
     uint16_t reg;
@@ -87,12 +90,13 @@ static uint8_t opl_status(void)
     if (o.t2_on && !(o.reg[4] & 0x20) && now - o.t2_start >= us((256u - o.reg[3]) * 320u)) {
         o.status |= 0xA0;
     }
-    return (uint8_t)(o.status | 0x06);  /* (the YM3812's low bits: not an OPL3) */
+    /* OPL3 reports low bits 00h; YM3812 (OPL2) reports 06h */
+    return (uint8_t)(pc.cfg.sb16 ? (o.status & 0xE0) : (o.status | 0x06));
 }
 
 static void opl_write(uint8_t v)
 {
-    uint8_t r = o.index;
+    uint16_t r = o.index & 0x1FF;
     if (r == 4) {
         if (v & 0x80) {
             o.status = 0;           /* the IRQ reset: the flags clear, nothing else */
@@ -111,10 +115,14 @@ static void opl_write(uint8_t v)
     queue(r, v);
 }
 
-/* ---- The OPL2: the speaker's task's side ---- */
+/* ---- The OPL2 / OPL3: the speaker's task's side ---- */
 
 static OPL *s_opl;
-static int32_t s_opl_prev, s_opl_cur;
+#ifndef ESP_PLATFORM
+static opl3_t *s_opl3;
+static volatile bool s_use_opl3;
+#endif
+static int32_t s_opl_prev[2], s_opl_cur[2];
 static uint32_t s_opl_frac;         /* 16.16: where between them */
 static uint32_t s_quiet;            /* samples in a row with nothing: then it rests */
 static bool s_opl_on;
@@ -122,9 +130,20 @@ static uint8_t s_fm_gain[2] = { 255, 255 }; /* CT1745 Master * FM L/R gain (0-25
 
 void sound_mix(int16_t *dst, int n, uint32_t first)
 {
+#ifndef ESP_PLATFORM
+    bool use_opl3 = __atomic_load_n(&s_use_opl3, __ATOMIC_ACQUIRE);
+    opl3_t *opl3 = use_opl3 ? __atomic_load_n(&s_opl3, __ATOMIC_ACQUIRE) : NULL;
+    if (use_opl3 && opl3 == NULL) {
+        return;
+    }
+    if (!use_opl3 && __atomic_load_n(&s_opl, __ATOMIC_ACQUIRE) == NULL) {
+        return;
+    }
+#else
     if (__atomic_load_n(&s_opl, __ATOMIC_ACQUIRE) == NULL) {
         return;
     }
+#endif
     static const uint32_t step = (uint32_t)(((uint64_t)OPL_RATE << 16) / PC_AUDIO_HZ);
     for (int i = 0; i < n; i++) {
         uint32_t at = first + (uint32_t)i;
@@ -132,17 +151,38 @@ void sound_mix(int16_t *dst, int n, uint32_t first)
         if (s_resync) {
             s_resync = false;
             s_tail = head;
-            for (int r = 1; r < 0xF6; r++) {
-                OPL_writeReg(s_opl, (uint32_t)r, o.reg[r]);
+#ifndef ESP_PLATFORM
+            if (use_opl3) {
+                for (uint16_t r = 1; r < 0x200; r++) {
+                    opl3_write(opl3, r, o.reg[r]);
+                }
+            } else
+#endif
+            {
+                for (int r = 1; r < 0xF6; r++) {
+                    OPL_writeReg(s_opl, (uint32_t)r, o.reg[r]);
+                }
             }
             s_opl_on = true;
         }
         while (s_tail != head && (int32_t)(s_queue[s_tail % QUEUE].stamp - at) <= 0) {
             uint16_t reg = s_queue[s_tail % QUEUE].reg;
-            if (reg == 0x100) {
-                OPL_reset(s_opl);
-            } else {
-                OPL_writeReg(s_opl, reg, s_queue[s_tail % QUEUE].value);
+            uint8_t val = s_queue[s_tail % QUEUE].value;
+#ifndef ESP_PLATFORM
+            if (use_opl3) {
+                if (reg == 0x200) {
+                    opl3_reset(opl3);
+                } else {
+                    opl3_write(opl3, reg, val);
+                }
+            } else
+#endif
+            {
+                if (reg == 0x200) {
+                    OPL_reset(s_opl);
+                } else if (reg < 0x100) {
+                    OPL_writeReg(s_opl, reg, val);
+                }
             }
             __atomic_store_n(&s_tail, s_tail + 1, __ATOMIC_RELEASE);
             s_opl_on = true;
@@ -154,20 +194,35 @@ void sound_mix(int16_t *dst, int n, uint32_t first)
         s_opl_frac += step;
         while (s_opl_frac >= 0x10000) {
             s_opl_frac -= 0x10000;
-            s_opl_prev = s_opl_cur;
-            s_opl_cur = OPL_calc(s_opl);
+            s_opl_prev[0] = s_opl_cur[0];
+            s_opl_prev[1] = s_opl_cur[1];
+#ifndef ESP_PLATFORM
+            if (use_opl3) {
+                opl3_calc(opl3, &s_opl_cur[0], &s_opl_cur[1]);
+            } else
+#endif
+            {
+                int32_t m = OPL_calc(s_opl);
+                s_opl_cur[0] = s_opl_cur[1] = m;
+            }
         }
-        int32_t v = s_opl_prev + (int32_t)(((int64_t)(s_opl_cur - s_opl_prev) * s_opl_frac) >> 16);
-        if (v == 0 && s_opl_cur == 0) {
+        int32_t vl = s_opl_prev[0] + (int32_t)(((int64_t)(s_opl_cur[0] - s_opl_prev[0]) * s_opl_frac) >> 16);
+        int32_t vr = s_opl_prev[1] + (int32_t)(((int64_t)(s_opl_cur[1] - s_opl_prev[1]) * s_opl_frac) >> 16);
+        if (vl == 0 && vr == 0 && s_opl_cur[0] == 0 && s_opl_cur[1] == 0) {
             if (++s_quiet > (uint32_t)PC_AUDIO_HZ) {
                 s_opl_on = false;   /* a second of silence: it rests till the next write */
             }
             continue;
         }
         s_quiet = 0;
-        v *= OPL_GAIN;
+#ifndef ESP_PLATFORM
+        int32_t gain = use_opl3 ? 2 : OPL_GAIN;
+#else
+        int32_t gain = OPL_GAIN;
+#endif
+        int32_t chv[2] = { vl * gain, vr * gain };
         for (int c = 0; c < 2; c++) {
-            int32_t vc = (v * (int32_t)__atomic_load_n(&s_fm_gain[c], __ATOMIC_RELAXED) + 128) >> 8;
+            int32_t vc = (chv[c] * (int32_t)__atomic_load_n(&s_fm_gain[c], __ATOMIC_RELAXED) + 128) >> 8;
             int32_t m = dst[2 * i + c] + vc;
             dst[2 * i + c] = (int16_t)(m < -32768 ? -32768 : m > 32767 ? 32767 : m);
         }
@@ -939,6 +994,10 @@ bool sound_in(uint16_t port, uint8_t *v)
         *v = 0xFF;
         return true;
     }
+    if (pc.cfg.sb16 && (port == 0x38A || port == 0x38B)) {
+        *v = 0xFF;
+        return true;
+    }
     if (pc.cfg.sb16 && (port == 0x330 || port == 0x331)) {
         if (port == 0x331) {        /* MPU-401 status: bit 7 DSR (0=data ready), bit 6 DRR (0=write ready) */
             *v = (uint8_t)(mpu.count ? 0x3F : 0xBF);
@@ -1004,6 +1063,14 @@ bool sound_out(uint16_t port, uint8_t v)
         opl_write(v);
         return true;
     }
+    if (pc.cfg.sb16 && port == 0x38A) {
+        o.index = (uint16_t)(0x100 | v);
+        return true;
+    }
+    if (pc.cfg.sb16 && port == 0x38B) {
+        opl_write(v);
+        return true;
+    }
     if (pc.cfg.sb16 && (port == 0x330 || port == 0x331)) {
         if (port == 0x330) {        /* MPU-401 data */
             if (mpu.uart) {
@@ -1031,12 +1098,22 @@ bool sound_out(uint16_t port, uint8_t v)
         return false;
     }
     switch (port - SB_BASE) {
-    case 0x00:                      /* SB16 FM address mirror */
+    case 0x00:                      /* SB16 FM bank 0 address mirror */
         if (pc.cfg.sb16) {
             o.index = v;
         }
         break;
-    case 0x01:                      /* SB16 FM data mirror */
+    case 0x01:                      /* SB16 FM bank 0 data mirror */
+        if (pc.cfg.sb16) {
+            opl_write(v);
+        }
+        break;
+    case 0x02:                      /* SB16 OPL3 bank 1 address */
+        if (pc.cfg.sb16) {
+            o.index = (uint16_t)(0x100 | v);
+        }
+        break;
+    case 0x03:                      /* SB16 OPL3 bank 1 data */
         if (pc.cfg.sb16) {
             opl_write(v);
         }
@@ -1099,8 +1176,17 @@ void sound_reset(void)
             __atomic_store_n(&s_opl, opl, __ATOMIC_RELEASE);
         }
     }
+#ifndef ESP_PLATFORM
+    if (pc.cfg.sb16 && s_opl3 == NULL) {
+        opl3_t *o3 = opl3_new();
+        if (o3) {
+            __atomic_store_n(&s_opl3, o3, __ATOMIC_RELEASE);
+        }
+    }
+    __atomic_store_n(&s_use_opl3, pc.cfg.sb16, __ATOMIC_RELEASE);
+#endif
     memset(&o, 0, sizeof(o));
-    queue(0x100, 0);                /* the chip's reset, in turn */
+    queue(0x200, 0);                /* the chip's reset, in turn */
     d.rate = 0;
     d.uart = d.high = false;        /* (a power-on's reset: everything to its defaults) */
     d.midi_bytes = 0;
