@@ -698,13 +698,46 @@ where faults are frequent (a run that ended in one lost its count: WfW's
 ~800 a frame) until 2026-12-19 (`run_n`, x86.c's and x386.c's loops).
 
 The debugger on the 386 and 486 (esp32emu's `emudbg_arch_x86_32`): EAX to
-ESP, the six segment registers, EIP, EFLAGS, CR0, CR2, CR3 (read only),
+ESP, the six segment registers, EIP, EFLAGS (with `VIF`/`VIP` and `ID`),
+CR0, CR2, CR3 and CR4 (read only),
 32-bit linear addresses (CS:EIP through the segment's base; the memory
-view through the page tables, `x86_poke8()` too), the disassembly in the
-code segment's size (`x86_disassemble_code()`: the 386's and 486's 0F
-instructions, SIB, 66h and 67h), the interrupts' handlers through the IDT
-in protected mode and V86. Checked against Windows 3.1 (WIN386's ring 0
-code at 0028:80005CC2 with paging, a DOS box in V86).
+view through the page tables including 4 MB PSE pages, `x86_poke8()` too),
+the disassembly in the
+code segment's size (`x86_disassemble_code()`: the 386's, 486's and
+Pentium's 0F instructions, SIB, 66h and 67h), the interrupts' handlers
+through the IDT in protected mode and V86. Checked against Windows 3.1
+(WIN386's ring 0 code at 0028:80005CC2 with paging, a DOS box in V86).
+
+## The Pentium (TODO 10, sdlpc's)
+
+`X86_PENTIUM` (`c->i586`, P54C signature `0x052C`, 2026-12-26/27) extends
+`x386.c` for desktop `sdlpc` (`MACHINE_PENTIUM`: 75 / 100 / 120 MHz,
+built-in FPU, Video Seven, 63 MB default RAM; stored as half-kHz in NVS
+`u16` to keep settings compatible). Adds CPUID leaf 1 features `0x01BF`
+(`FPU|VME|DE|PSE|TSC|MSR|MCE|CX8`), `RDTSC` (`0F 31`, `#GP(0)` in ring 3
+when `CR4.TSD` is set), `WRMSR`/`RDMSR` (`0F 30`/`0F 32`, TSC `0x10` and
+MC `0x00`/`0x01`), `CMPXCHG8B` (`0F C7 /1`, `LOCK`-able), `CR4.PSE` 4 MB
+pages in `walk()` and `quiet_xlate()` (`emudbg` peek/poke), and
+disassembler support in `x86_dis.c`.
+
+Timing (`x386.c` and `pc.c`): write-back D-cache hits (no write-buffer
+bus stall on cached writes), zero-penalty base+index AGU and prefix
+decode, Pentium `REP` string clocks (1 clock/round `MOVS`/`STOS`),
+10/11-clock `MUL`/`IMUL`, and faster cache bus (`60 ns` first, `30 ns`
+burst). Single-issue (no U+V superscalar pairing). TOPBENCH 0.40c (DOS
+6.22, Video Seven): Pentium 75 scores **263** (Memory 38 µs, MemEA 22,
+Opcodes 26, Video 119, 3DGame 25; real P75 clones 169-223), Pentium 100
+**292** (28 / 15 / 20 / 119 / 18), Pentium 120 **310** (25 / 14 / 17 /
+118 / 16; real P120 ThinkPad 281, P133 clone 357); 486DX2-66 unchanged at
+**186**.
+
+Checked: `pentium.S` (17/17 OK), `vme.S`, `fpu387.S`, `paging.S`,
+`pm32.S`, `v86.S`, `bus386.S` (all 0 BADs); Windows 98 SE and Windows NT
+4.0 SP6a (4 MB PSE kernel pages, NE2000 DHCP, ATAPI CD-ROM); sdlemu's
+`pc-pentium` smoke test on Pi 5 (`88.2 s`, 0 GCC 15 warnings). On Pi 5
+(`sdlpc` headless, `BENCH.img`, 70 fps): 100% real time on all three
+speeds — emulation thread 63% of a core at 75 MHz, 83% at 100 MHz, 94%
+at 120 MHz.
 
 ## The Video Seven VGA (sdlpc's 386; the Tab5's AT since 2026-12-22)
 

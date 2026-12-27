@@ -377,3 +377,15 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    with no bytes to move sets RDC, as the DP8390 does). The 286's TF
    traps each round of a REP too since the same day (x86.c: `trace.S`
    0 BADs there).
+10. **Pentium (P54C, sdlpc's; none on the boards).** Done 2026-12-26/27
+   (CLAUDE.md, "The Pentium"): `X86_PENTIUM` (`0x052C`) in `esp32emu`'s
+   `x386.c` (`RDTSC` + `CR4.TSD`, `RDMSR`/`WRMSR` for TSC and MC MSRs,
+   `CMPXCHG8B`, `CR4.PSE` 4 MB pages including `quiet_xlate()` for
+   `emudbg`, CPUID leaf 1 `0x01BF`, write-back D-cache hits, zero-penalty
+   base+index AGU and prefix decode, Pentium `REP` string and `MUL`/`IMUL`
+   clocks; `CR4` and `VIF`/`VIP` exposed in `x86_dbg.c`); `sdlpc`'s
+   Pentium 75 / 100 / 120 MHz machine. Checked: `pentium.S` (17/17 OK),
+   `vme.S`, `fpu387.S`, `paging.S`, `pm32.S`, `v86.S`, `bus386.S`,
+   TOPBENCH 0.40c (P75 263, P100 292, P120 310), Windows 98 SE and Windows
+   NT 4.0 SP6a (4 MB PSE kernel pages, DHCP, CD-ROM), and sdlemu's
+   `pc-pentium` smoke test on Pi 5 (100% real time at 75/100/120 MHz).
