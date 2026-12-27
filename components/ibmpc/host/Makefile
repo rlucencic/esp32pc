@@ -31,6 +31,9 @@ $(BUILD)/pc_host: host_main.c $(PC_OBJS) $(X86_OBJS) $(UPD_OBJS) $(OPL_OBJS) $(D
 $(BUILD)/atapi_audio_test: atapi_audio_test.c $(PC_OBJS) $(X86_OBJS) $(UPD_OBJS) $(OPL_OBJS) $(DBG_OBJS) $(DS_OBJS) $(NET_OBJS)
 	$(CC) $(CFLAGS) $^ -lm -lpthread -o $@
 
+$(BUILD)/sb16_test: sb16_test.c $(PC_OBJS) $(X86_OBJS) $(UPD_OBJS) $(OPL_OBJS) $(DBG_OBJS) $(DS_OBJS) $(NET_OBJS)
+	$(CC) $(CFLAGS) $^ -lm -lpthread -o $@
+
 $(BUILD)/pc/%.o: $(PC)/%.c $(wildcard $(PC)/*.h $(PC)/include/*.h) $(X86)/include/x86.h $(UPD765)/include/upd765.h $(EMU8950)/include/emu8950.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@

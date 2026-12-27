@@ -148,8 +148,8 @@ bool sound_in(uint16_t port, uint8_t *v);
 bool sound_out(uint16_t port, uint8_t v);
 uint64_t sound_next_event(void);
 void sound_event(uint64_t now);
-/* The Sound Blaster's output for the next 44.1 kHz sample (speaker.c's loop) */
-int32_t sound_sample(void);
+/* The Sound Blaster's output for the next 44.1 kHz stereo sample (speaker.c's loop) */
+void sound_sample(int32_t *l, int32_t *r);
 /* The speaker's task: the AdLib's sound added to n frames from ring sample `first` */
 void sound_mix(int16_t *dst, int n, uint32_t first);
 /* The DMA controller's registers changed (after a speaker_run() before them) */

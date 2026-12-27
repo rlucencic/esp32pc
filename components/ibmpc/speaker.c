@@ -46,14 +46,14 @@ static void emit(int32_t v)
 {
     s_dc += (v * 256 - s_dc) >> 9;
     v -= s_dc >> 8;
-    v += sound_sample();            /* the Sound Blaster's (its DMA as it goes) */
+    int32_t l = v, r = v;
+    sound_sample(&l, &r);           /* the Sound Blaster's (its DMA as it goes) */
     if (!s_enabled || !s_ring || s_write - s_read >= RING) {
         return;
     }
-    int16_t s = (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
     uint32_t i = (s_write % RING) * 2;
-    s_ring[i] = s;
-    s_ring[i + 1] = s;
+    s_ring[i]     = (int16_t)(l < -32768 ? -32768 : l > 32767 ? 32767 : l);
+    s_ring[i + 1] = (int16_t)(r < -32768 ? -32768 : r > 32767 ? 32767 : r);
     __atomic_store_n(&s_write, s_write + 1, __ATOMIC_RELEASE);
 }
 

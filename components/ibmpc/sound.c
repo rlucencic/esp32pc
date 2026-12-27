@@ -36,6 +36,7 @@
 #define SB_BASE         0x220
 #define SB_IRQ          7
 #define SB_DMA          1
+#define SB_DMA16        5
 #define SB_LEVEL        40                              /* a DSP step's size in the mix */
 #define OPL_GAIN        4                               /* the AdLib's in the mix */
 
@@ -171,16 +172,16 @@ void sound_mix(int16_t *dst, int n, uint32_t first)
     }
 }
 
-/* ---- The Sound Blaster's DSP ---- */
+/* ---- The Sound Blaster's DSP (2.01, or SB16 4.05 when pc.cfg.sb16) ---- */
 
 enum { DSP_IDLE, DSP_SINGLE, DSP_AUTO };
 /* What a block's bytes are */
-enum { K_PCM, K_ADPCM4, K_ADPCM3, K_ADPCM2, K_SILENCE, K_RECORD };
+enum { K_PCM, K_ADPCM4, K_ADPCM3, K_ADPCM2, K_SILENCE, K_RECORD, K_SB16 };
 
 static struct {
     uint8_t cmd, need, got;         /* the command being taken, its parameter bytes */
     uint8_t param[3];
-    uint8_t out[16];                /* its answers (22Ah) */
+    uint8_t out[64];                /* its answers (22Ah; 64 for 0xE3 copyright string) */
     int out_head, out_count;
     bool reset;                     /* 226h's bit 0 */
     int mode;                       /* playing: DSP_SINGLE or DSP_AUTO */
@@ -193,19 +194,111 @@ static struct {
     uint8_t next_kind;
     bool next_ref;
     uint32_t next_left;
+    bool is16, stereo, is_signed, is_record;   /* SB16 0xB0/0xC0 format flags */
     uint32_t rate;                  /* sample periods a second */
     uint32_t phase;                 /* x PC_AUDIO_HZ: towards the next sample period */
-    uint32_t block;                 /* the auto-init and high-speed length (48h), bytes */
-    uint32_t left;                  /* this block's bytes still to come from DMA */
-    uint8_t byte, byte_kind;        /* the byte being played */
+    uint32_t block;                 /* the auto-init and high-speed length (48h / Bx / Cx) */
+    uint32_t left;                  /* this block's samples/bytes still to come from DMA */
+    uint8_t byte, byte_kind;        /* the byte being played (SB 2.0 path) */
     uint8_t codes;                  /* its samples still to come */
     bool ending;                    /* the last block's last sample played: back to the middle */
-    uint8_t level;                  /* the DAC's */
+    uint8_t level;                  /* the 8-bit DAC's */
+    int16_t out_l, out_r;           /* the SB16 stereo 16-bit DAC's */
     uint8_t step;                   /* ADPCM's (0-3; 0-4 for 2.6 bits, 0-5 for 2) */
     uint8_t test;
-    bool irq;
+    bool irq8, irq16;               /* 8-bit/MIDI IRQ and 16-bit IRQ pending */
+    uint8_t irq_line;               /* configured IRQ (default 7) */
+    uint8_t dma8, dma16;            /* configured DMA channels (default 1, 5) */
     uint32_t midi_bytes;            /* MIDI bytes sent (the machine card) */
+    /* CT1745 mixer (SB16) */
+    uint8_t mix_addr;
+    uint8_t mix[256];
 } d;
+
+static int dsp_dma(void)
+{
+    return d.is16 ? d.dma16 : d.dma8;
+}
+
+static void dsp_update_irq(void)
+{
+    pic_irq(d.irq_line, d.irq8 || d.irq16);
+}
+
+static void mixer_reset(void)
+{
+    memset(d.mix, 0, sizeof(d.mix));
+    d.mix_addr = 0;
+    d.mix[0x30] = d.mix[0x31] = 0xF8;   /* Master L/R: full */
+    d.mix[0x32] = d.mix[0x33] = 0xF8;   /* Voice L/R: full */
+    d.mix[0x34] = d.mix[0x35] = 0xF8;   /* FM L/R: full */
+    d.mix[0x36] = d.mix[0x37] = 0xF8;   /* CD L/R: full */
+    d.mix[0x3C] = 0x1F;                 /* Output switches: all on */
+    d.mix[0x44] = d.mix[0x45] = 0x80;   /* Treble L/R: flat */
+    d.mix[0x46] = d.mix[0x47] = 0x80;   /* Bass L/R: flat */
+    d.mix[0x80] = 0x04;                 /* IRQ 7 */
+    d.mix[0x81] = 0x22;                 /* 8-bit DMA 1, 16-bit DMA 5 */
+    d.irq_line = SB_IRQ;
+    d.dma8 = SB_DMA;
+    d.dma16 = SB_DMA16;
+}
+
+static uint8_t mixer_read(uint8_t r)
+{
+    switch (r) {
+    case 0x04: return (uint8_t)((d.mix[0x32] & 0xF0) | (d.mix[0x33] >> 4));
+    case 0x22: return (uint8_t)((d.mix[0x30] & 0xF0) | (d.mix[0x31] >> 4));
+    case 0x26: return (uint8_t)((d.mix[0x34] & 0xF0) | (d.mix[0x35] >> 4));
+    case 0x28: return (uint8_t)((d.mix[0x36] & 0xF0) | (d.mix[0x37] >> 4));
+    case 0x82: return (uint8_t)(0x20 | (d.irq8 ? 1 : 0) | (d.irq16 ? 2 : 0));
+    default:   return d.mix[r];
+    }
+}
+
+static void mixer_write(uint8_t r, uint8_t v)
+{
+    switch (r) {
+    case 0x00:
+        mixer_reset();
+        return;
+    case 0x04:
+        d.mix[0x32] = (uint8_t)((v & 0xF0) | 0x08);
+        d.mix[0x33] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        return;
+    case 0x22:
+        d.mix[0x30] = (uint8_t)((v & 0xF0) | 0x08);
+        d.mix[0x31] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        return;
+    case 0x26:
+        d.mix[0x34] = (uint8_t)((v & 0xF0) | 0x08);
+        d.mix[0x35] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        return;
+    case 0x28:
+        d.mix[0x36] = (uint8_t)((v & 0xF0) | 0x08);
+        d.mix[0x37] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        return;
+    case 0x80: {
+        uint8_t old_irq = d.irq_line;
+        d.mix[0x80] = v & 0x0F;
+        d.irq_line = (v & 0x04) ? 7 : (v & 0x02) ? 5 : (v & 0x08) ? 10 : (v & 0x01) ? 9 : SB_IRQ;
+        if (d.irq_line != old_irq) {
+            pic_irq(old_irq, false);
+            dsp_update_irq();
+        }
+        return;
+    }
+    case 0x81:
+        d.mix[0x81] = v & 0xEB;
+        d.dma8  = (v & 0x02) ? 1 : (v & 0x08) ? 3 : (v & 0x01) ? 0 : SB_DMA;
+        d.dma16 = (v & 0x20) ? 5 : (v & 0x40) ? 6 : (v & 0x80) ? 7 : SB_DMA16;
+        return;
+    case 0x82:
+        return;                     /* read-only IRQ status */
+    default:
+        d.mix[r] = v;
+        return;
+    }
+}
 
 /* A byte's samples (sample periods) */
 static unsigned samples_of(uint8_t kind)
@@ -222,8 +315,12 @@ static void dsp_answer(uint8_t v)
 
 static void dsp_irq(void)
 {
-    d.irq = true;
-    pic_irq(SB_IRQ, true);
+    if (d.is16) {
+        d.irq16 = true;
+    } else {
+        d.irq8 = true;
+    }
+    dsp_update_irq();
 }
 
 static void midi_out(uint8_t v)
@@ -258,6 +355,32 @@ static void dsp_start(int mode, uint8_t kind, uint32_t bytes, bool ref, bool hig
     d.left = bytes;
     d.ref = ref;
     d.high = high;
+    d.is16 = false;
+    d.stereo = false;
+    d.is_signed = false;
+    d.is_record = (kind == K_RECORD);
+    d.next = false;
+    d.paused = false;
+    d.exit_auto = false;
+    d.ending = false;
+    d.codes = 0;
+    d.phase = 0;
+    wake_for_block();
+}
+
+static void dsp_start_sb16(bool is16, bool auto_init, bool record, uint8_t fmt, uint32_t count)
+{
+    speaker_run();
+    d.mode = auto_init ? DSP_AUTO : DSP_SINGLE;
+    d.kind = K_SB16;
+    d.is16 = is16;
+    d.stereo = (fmt & 0x20) != 0;
+    d.is_signed = (fmt & 0x10) != 0;
+    d.is_record = record;
+    d.block = count;
+    d.left = count;
+    d.ref = false;
+    d.high = false;
     d.next = false;
     d.paused = false;
     d.exit_auto = false;
@@ -294,7 +417,7 @@ static bool dsp_fetch(void)
     bool tc;
     if (d.kind == K_SILENCE) {
         d.level = 0x80;
-    } else if (dma_transfer(SB_DMA, &b, 1, d.kind == K_RECORD, &tc) == 0) {
+    } else if (dma_transfer(d.dma8, &b, 1, d.kind == K_RECORD, &tc) == 0) {
         return false;
     }
     if (d.ref) {
@@ -361,9 +484,58 @@ static void dsp_code(void)
     d.codes--;
 }
 
+/* Fetch one SB16 mono/stereo 8-bit or 16-bit sample from DMA */
+static bool dsp_fetch_sb16_one(int16_t *out)
+{
+    bool tc;
+    if (d.is16) {
+        uint8_t raw[2] = { 0, d.is_signed ? 0 : 0x80 };
+        if (dma_transfer(d.dma16, raw, 2, d.is_record, &tc) < 2) {
+            return false;
+        }
+        uint16_t w = (uint16_t)(raw[0] | (raw[1] << 8));
+        *out = d.is_record ? 0 : (d.is_signed ? (int16_t)w : (int16_t)(w ^ 0x8000u));
+    } else {
+        uint8_t b = d.is_signed ? 0 : 0x80;
+        if (dma_transfer(d.dma8, &b, 1, d.is_record, &tc) == 0) {
+            return false;
+        }
+        *out = d.is_record ? 0 : (d.is_signed ? (int16_t)((int8_t)b << 8) : (int16_t)(((int)b - 0x80) << 8));
+    }
+    if (--d.left == 0) {
+        dsp_block_end();
+    }
+    return true;
+}
+
 /* One sample period */
 static void dsp_period(void)
 {
+    if (d.kind == K_SB16) {
+        if (d.mode == DSP_IDLE) {
+            d.ending = false;
+            d.out_l = d.out_r = 0;
+            return;
+        }
+        int16_t sl = 0, sr = 0;
+        if (!dsp_fetch_sb16_one(&sl)) {
+            return;
+        }
+        if (d.stereo && d.mode != DSP_IDLE) {
+            if (!dsp_fetch_sb16_one(&sr)) {
+                d.out_l = sl;
+                return;
+            }
+        } else {
+            sr = sl;
+        }
+        d.out_l = sl;
+        d.out_r = sr;
+        if (d.mode == DSP_IDLE) {
+            d.ending = true;
+        }
+        return;
+    }
     if (d.codes == 0) {
         if (d.mode == DSP_IDLE) {
             d.ending = false;
@@ -385,7 +557,7 @@ static void dsp_period(void)
     }
 }
 
-int32_t sound_sample(void)
+void sound_sample(int32_t *l, int32_t *r)
 {
     if ((d.mode != DSP_IDLE || d.codes || d.ending) && !d.paused && !d.reset && d.rate) {
         d.phase += d.rate;
@@ -394,7 +566,23 @@ int32_t sound_sample(void)
             dsp_period();
         }
     }
-    return d.speaker ? ((int32_t)d.level - 0x80) * SB_LEVEL : 0;
+    int32_t sl, sr;
+    if (d.kind == K_SB16) {
+        sl = ((int32_t)d.out_l * SB_LEVEL) >> 8;
+        sr = ((int32_t)d.out_r * SB_LEVEL) >> 8;
+    } else if (d.speaker || pc.cfg.sb16) {
+        sl = sr = ((int32_t)d.level - 0x80) * SB_LEVEL;
+    } else {
+        return;
+    }
+    if (pc.cfg.sb16) {
+        int32_t ml = (d.mix[0x30] >> 3) * (d.mix[0x32] >> 3);
+        int32_t mr = (d.mix[0x31] >> 3) * (d.mix[0x33] >> 3);
+        sl = (sl * ml) / (31 * 31);
+        sr = (sr * mr) / (31 * 31);
+    }
+    *l += sl;
+    *r += sr;
 }
 
 static uint32_t length(void)
@@ -467,20 +655,50 @@ static void dsp_command(void)
         speaker_run();
         d.rate = 1000000u / (256u - d.param[0]);
         break;
+    case 0x41: case 0x42:           /* SB16: set output / input sample rate (big-endian Hz) */
+        if (pc.cfg.sb16) {
+            speaker_run();
+            uint32_t hz = ((uint32_t)d.param[0] << 8) | d.param[1];
+            if (hz >= 5000 && hz <= 48000) {
+                d.rate = hz;
+            }
+        }
+        break;
     case 0x48:                      /* the block length */
         d.block = length();
         break;
     case 0x80:                      /* silence, then the interrupt */
         dsp_start(DSP_SINGLE, K_SILENCE, length(), false, false);
         break;
-    case 0xD0:                      /* pause */
+    case 0xD0:                      /* pause 8-bit */
         speaker_run();
-        d.paused = true;
+        if (!d.is16) {
+            d.paused = true;
+        }
         break;
-    case 0xD4:                      /* continue */
+    case 0xD4:                      /* continue 8-bit */
         speaker_run();
-        d.paused = false;
-        wake_for_block();
+        if (!d.is16) {
+            d.paused = false;
+            wake_for_block();
+        }
+        break;
+    case 0xD5:                      /* SB16: pause 16-bit */
+        if (pc.cfg.sb16) {
+            speaker_run();
+            if (d.is16) {
+                d.paused = true;
+            }
+        }
+        break;
+    case 0xD6:                      /* SB16: continue 16-bit */
+        if (pc.cfg.sb16) {
+            speaker_run();
+            if (d.is16) {
+                d.paused = false;
+                wake_for_block();
+            }
+        }
         break;
     case 0xD1:                      /* the speaker on, off */
     case 0xD3:
@@ -490,15 +708,30 @@ static void dsp_command(void)
     case 0xD8:
         dsp_answer(d.speaker ? 0xFF : 0x00);
         break;
+    case 0xD9:                      /* SB16: exit 16-bit auto-init */
+        if (pc.cfg.sb16 && d.is16) {
+            d.exit_auto = true;
+        }
+        break;
     case 0xDA:                      /* auto-init: this block is the last */
-        d.exit_auto = true;
+        if (!d.is16) {
+            d.exit_auto = true;
+        }
         break;
     case 0xE0:                      /* identification: the byte inverted */
         dsp_answer((uint8_t)~d.param[0]);
         break;
-    case 0xE1:                      /* the version: 2.01 */
-        dsp_answer(0x02);
-        dsp_answer(0x01);
+    case 0xE1:                      /* the version: 4.05 (SB16) or 2.01 */
+        dsp_answer(pc.cfg.sb16 ? 0x04 : 0x02);
+        dsp_answer(pc.cfg.sb16 ? 0x05 : 0x01);
+        break;
+    case 0xE3:                      /* SB16: copyright string */
+        if (pc.cfg.sb16) {
+            static const char copy[] = "COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
+            for (size_t i = 0; i <= sizeof(copy) - 1; i++) {
+                dsp_answer((uint8_t)copy[i]);
+            }
+        }
         break;
     case 0xE4:
         d.test = d.param[0];
@@ -506,19 +739,41 @@ static void dsp_command(void)
     case 0xE8:
         dsp_answer(d.test);
         break;
-    case 0xF2:                      /* the interrupt, now */
-        dsp_irq();
+    case 0xF2:                      /* trigger 8-bit interrupt now */
+        d.irq8 = true;
+        dsp_update_irq();
+        break;
+    case 0xF3:                      /* SB16: trigger 16-bit interrupt now */
+        if (pc.cfg.sb16) {
+            d.irq16 = true;
+            dsp_update_irq();
+        }
         break;
     case 0xF8:
         dsp_answer(0x00);
         break;
-    default:                        /* not 2.01's (41h, 42h, Bxh, Cxh are the SB16's): taken, nothing done */
+    default:
+        if (pc.cfg.sb16 && ((d.cmd & 0xF0) == 0xB0 || (d.cmd & 0xF0) == 0xC0)) {
+            bool is16 = (d.cmd & 0xF0) == 0xB0;
+            bool record = (d.cmd & 0x08) != 0;
+            bool auto_init = (d.cmd & 0x04) != 0;
+            uint32_t count = ((uint32_t)d.param[1] | ((uint32_t)d.param[2] << 8)) + 1u;
+            dsp_start_sb16(is16, auto_init, record, d.param[0], count);
+        }
         break;
     }
 }
 
 static uint8_t params(uint8_t cmd)
 {
+    if (pc.cfg.sb16) {
+        if (cmd == 0x41 || cmd == 0x42) {
+            return 2;
+        }
+        if ((cmd & 0xF0) == 0xB0 || (cmd & 0xF0) == 0xC0) {
+            return 3;
+        }
+    }
     switch (cmd) {
     case 0x10: case 0x38: case 0x40: case 0xE0: case 0xE2: case 0xE4:
         return 1;
@@ -568,13 +823,24 @@ static void dsp_reset(void)
     bool keep = d.high || d.uart;
     uint32_t rate = d.rate ? d.rate : 11025, block = d.block, midi = d.midi_bytes;
     bool speaker = d.speaker;
+    uint8_t irq_line = d.irq_line ? d.irq_line : SB_IRQ;
+    uint8_t dma8 = d.dma8 ? d.dma8 : SB_DMA;
+    uint8_t dma16 = d.dma16 ? d.dma16 : SB_DMA16;
+    uint8_t mix_addr = d.mix_addr;
+    uint8_t mix[256];
+    memcpy(mix, d.mix, sizeof(mix));
     memset(&d, 0, sizeof(d));
     d.rate = rate;
     d.block = keep ? block : 0x800;
-    d.speaker = keep && speaker;
+    d.speaker = pc.cfg.sb16 || (keep && speaker);
     d.midi_bytes = midi;
     d.level = 0x80;
-    pic_irq(SB_IRQ, false);
+    d.irq_line = irq_line;
+    d.dma8 = dma8;
+    d.dma16 = dma16;
+    d.mix_addr = mix_addr;
+    memcpy(d.mix, mix, sizeof(mix));
+    pic_irq(d.irq_line, false);
 }
 
 uint64_t sound_next_event(void)
@@ -582,18 +848,23 @@ uint64_t sound_next_event(void)
     if (d.mode == DSP_IDLE || d.paused || d.reset || d.rate == 0 || d.left == 0) {
         return NEVER;
     }
-    if (d.kind != K_SILENCE && !dma_ready(SB_DMA)) {
+    if (d.kind != K_SILENCE && !dma_ready(dsp_dma())) {
         return NEVER;               /* waiting for the DMA (its writes wake this) */
     }
-    /* the sample periods till the block's last byte: after the byte
-     * playing, a byte's samples each (the reference byte comes with the
-     * first one)
-     */
-    uint64_t per = samples_of(d.kind), periods;
-    if (d.ref) {
-        periods = d.codes + 1u + (d.left > 1 ? (uint64_t)(d.left - 2) * per : 0);
+    uint64_t periods;
+    if (d.kind == K_SB16) {
+        periods = d.stereo ? (d.left + 1u) / 2u : d.left;
     } else {
-        periods = d.codes + 1u + (uint64_t)(d.left - 1) * per;
+        /* the sample periods till the block's last byte: after the byte
+         * playing, a byte's samples each (the reference byte comes with the
+         * first one)
+         */
+        uint64_t per = samples_of(d.kind);
+        if (d.ref) {
+            periods = d.codes + 1u + (d.left > 1 ? (uint64_t)(d.left - 2) * per : 0);
+        } else {
+            periods = d.codes + 1u + (uint64_t)(d.left - 1) * per;
+        }
     }
     uint64_t need = periods * PC_AUDIO_HZ;
     uint64_t samples = need > d.phase ? (need - d.phase + d.rate - 1) / d.rate : 1;
@@ -631,6 +902,12 @@ bool sound_in(uint16_t port, uint8_t *v)
         return false;
     }
     switch (port - SB_BASE) {
+    case 0x00:                      /* SB16 FM status mirror */
+        *v = pc.cfg.sb16 ? opl_status() : 0xFF;
+        break;
+    case 0x05:                      /* CT1745 mixer data */
+        *v = pc.cfg.sb16 ? mixer_read(d.mix_addr) : 0xFF;
+        break;
     case 0x0A:                      /* read data */
         if (d.out_count) {
             *v = d.out[d.out_head];
@@ -643,11 +920,18 @@ bool sound_in(uint16_t port, uint8_t *v)
     case 0x0C:                      /* write status: ready */
         *v = 0x7F;
         break;
-    case 0x0E:                      /* read status (data there?), and the interrupt's acknowledge */
+    case 0x0E:                      /* read status (data there?), and 8-bit IRQ acknowledge */
         *v = (uint8_t)(d.out_count ? 0xFF : 0x7F);
-        if (d.irq) {
-            d.irq = false;
-            pic_irq(SB_IRQ, false);
+        if (d.irq8) {
+            d.irq8 = false;
+            dsp_update_irq();
+        }
+        break;
+    case 0x0F:                      /* SB16 16-bit IRQ acknowledge */
+        *v = 0xFF;
+        if (pc.cfg.sb16 && d.irq16) {
+            d.irq16 = false;
+            dsp_update_irq();
         }
         break;
     default:
@@ -671,6 +955,27 @@ bool sound_out(uint16_t port, uint8_t v)
         return false;
     }
     switch (port - SB_BASE) {
+    case 0x00:                      /* SB16 FM address mirror */
+        if (pc.cfg.sb16) {
+            o.index = v;
+        }
+        break;
+    case 0x01:                      /* SB16 FM data mirror */
+        if (pc.cfg.sb16) {
+            opl_write(v);
+        }
+        break;
+    case 0x04:                      /* CT1745 mixer address */
+        if (pc.cfg.sb16) {
+            d.mix_addr = v;
+        }
+        break;
+    case 0x05:                      /* CT1745 mixer data */
+        if (pc.cfg.sb16) {
+            speaker_run();
+            mixer_write(d.mix_addr, v);
+        }
+        break;
     case 0x06:                      /* reset: 1 (the DSP stops) then 0, then AAh to read */
         if ((v & 1) && !d.reset) {
             speaker_run();
@@ -702,8 +1007,8 @@ void sound_state(pc_machine_t *m)
     m->sb_rate = d.rate;
     m->sb_high = d.high;
     m->sb_adpcm = d.kind == K_ADPCM4 ? 4 : d.kind == K_ADPCM3 ? 3 : d.kind == K_ADPCM2 ? 2 : 0;
-    m->sb_record = d.kind == K_RECORD;
-    m->sb_waiting = m->sb_playing && d.kind != K_SILENCE && !dma_ready(SB_DMA);
+    m->sb_record = d.kind == K_RECORD || d.is_record;
+    m->sb_waiting = m->sb_playing && d.kind != K_SILENCE && !dma_ready(dsp_dma());
     m->sb_uart = d.uart;
     m->sb_midi_bytes = d.midi_bytes;
 }
@@ -723,5 +1028,6 @@ void sound_reset(void)
     d.rate = 0;
     d.uart = d.high = false;        /* (a power-on's reset: everything to its defaults) */
     d.midi_bytes = 0;
+    mixer_reset();
     dsp_reset();
 }

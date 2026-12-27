@@ -161,7 +161,11 @@ uint8_t dma_read(uint16_t port)
         return s_page[port & 15];
     }
     if (port >= 0xC0 && port < 0xE0 && pc.cfg.board == PC_AT) {
-        return reg_read(&s_dma[1], (port - 0xC0) >> 1);
+        int reg = (port - 0xC0) >> 1;
+        if (reg == 2 || reg == 3 || reg == 8) {
+            speaker_run();          /* 16-bit Sound Blaster channel (DMA 5) */
+        }
+        return reg_read(&s_dma[1], reg);
     }
     return 0xFF;
 }
@@ -175,7 +179,9 @@ void dma_write(uint16_t port, uint8_t v)
     } else if (port >= 0x80 && port < 0x90) {
         s_page[port & 15] = v;
     } else if (port >= 0xC0 && port < 0xE0 && pc.cfg.board == PC_AT) {
+        speaker_run();
         reg_write(&s_dma[1], (port - 0xC0) >> 1, v);
+        sound_dma_changed();
     }
 }
 

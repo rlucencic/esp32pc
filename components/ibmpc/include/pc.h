@@ -109,6 +109,10 @@ typedef struct {
      * the drive appears when the first image goes in
      */
     bool cdrom;
+    /* Sound Blaster 16 (DSP 4.05, 16-bit stereo DMA on ch 5, CT1745 mixer);
+     * false keeps SB 2.01 (8-bit mono, used on XT/AT and ESP32 boards)
+     */
+    bool sb16;
 } pc_config_t;
 
 bool pc_init(const pc_config_t *cfg);

@@ -237,6 +237,7 @@ int main(int argc, char **argv)
     }
     s_cfg.ram = ram;
     s_cfg.fpu = getenv("PC_FPU") != NULL;
+    s_cfg.sb16 = getenv("PC_SB16") != NULL;
     if ((e = getenv("PC_PRINTER")) && (s_printer = fopen(e, "ab"))) {
         s_cfg.printer = printer;
     }

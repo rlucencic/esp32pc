@@ -389,3 +389,13 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    TOPBENCH 0.40c (P75 263, P100 292, P120 310), Windows 98 SE and Windows
    NT 4.0 SP6a (4 MB PSE kernel pages, DHCP, CD-ROM), and sdlemu's
    `pc-pentium` smoke test on Pi 5 (100% real time at 75/100/120 MHz).
+11. **Sound Blaster 16 (sdlpc 386+; XT/AT and boards stay SB 2.01).** Done
+   2026-12-27: `pc_config_t.sb16` (`sound.c`, `dma.c`, `speaker.c`,
+   `sdlpc/src/main.c`): DSP 4.05 (`0x41`/`0x42` Hz rate, `0xB0`–`0xBF`
+   16-bit DMA on ch 5, `0xC0`–`0xCF` 8-bit DMA on ch 1, mono/stereo,
+   signed/unsigned, `0xD5`/`0xD6`/`0xD9` 16-bit pause/continue/exit,
+   `0xE3` copyright string, `0xF3` 16-bit IRQ), CT1745 mixer (`224h`/`225h`,
+   master/voice L/R volume, SB Pro aliases, IRQ `0x80`, DMA `0x81`, IRQ
+   status `0x82`), separate 8-bit/16-bit IRQ ack (`22Eh`/`22Fh`), and
+   stereo `sound_sample()`. Checked: `sb16_test` (114/114 checks),
+   `sound.S` (SB 2.01 regression, all OK), `atapi_audio_test` (34/34).
