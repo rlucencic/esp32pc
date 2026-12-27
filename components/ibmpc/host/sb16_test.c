@@ -10,6 +10,15 @@
 void x86_host_hook(x86_t *c) { (void)c; }
 
 static int s_checks, s_fails;
+static uint8_t s_midi_buf[32];
+static int s_midi_n;
+
+static void test_midi_cb(uint8_t b)
+{
+    if (s_midi_n < (int)sizeof(s_midi_buf)) {
+        s_midi_buf[s_midi_n++] = b;
+    }
+}
 
 #define CHECK(cond, msg) do { \
     s_checks++; \
@@ -111,6 +120,7 @@ int main(void)
         .video = PC_VGA,
         .ram = ram,
         .page_table = pt,
+        .midi = test_midi_cb,
         .sb16 = true,
     };
     CHECK(pc_init(&cfg), "pc_init with sb16=true");
@@ -225,9 +235,29 @@ int main(void)
     (void)io_in(0x22E);
     CHECK((mix_rd(0x82) & 0x01) == 0, "8-bit IRQ acknowledged via 0x22E");
 
-    /* 8. Verify sb16=false preserves SB 2.01 version */
+    /* 8. MPU-401 UART MIDI at 0x330/0x331 */
+    s_midi_n = 0;
+    io_out(0x331, 0xFF);                            /* reset */
+    CHECK((io_in(0x331) & 0x80) == 0, "MPU-401 DSR ready after reset");
+    CHECK(io_in(0x330) == 0xFE, "MPU-401 reset returns 0xFE ACK");
+    CHECK((io_in(0x331) & 0x80) != 0, "MPU-401 queue empty after reading ACK");
+    io_out(0x331, 0x3F);                            /* enter UART mode */
+    CHECK(io_in(0x330) == 0xFE, "MPU-401 0x3F UART returns 0xFE ACK");
+    io_out(0x330, 0x90);
+    io_out(0x330, 0x3C);
+    io_out(0x330, 0x7F);
+    CHECK(s_midi_n == 3 && s_midi_buf[0] == 0x90 && s_midi_buf[1] == 0x3C && s_midi_buf[2] == 0x7F,
+          "MPU-401 UART forwards MIDI bytes to callback");
+    io_out(0x331, 0xFF);                            /* exit UART mode */
+    CHECK(io_in(0x330) == 0xFE, "MPU-401 exit UART returns 0xFE ACK");
+    io_out(0x330, 0x80);                            /* ignored outside UART mode */
+    CHECK(s_midi_n == 3, "MPU-401 data ignored when not in UART mode");
+
+    /* 9. Verify sb16=false preserves SB 2.01 version and unmaps MPU-401 */
     cfg.sb16 = false;
     CHECK(pc_init(&cfg), "pc_init with sb16=false");
+    uint8_t dummy = 0;
+    CHECK(!sound_in(0x331, &dummy), "MPU-401 unmapped when sb16=false");
     io_out(0x226, 1);
     io_out(0x226, 0);
     CHECK(dsp_rd() == 0xAA, "SB 2.01 reset returns 0xAA");

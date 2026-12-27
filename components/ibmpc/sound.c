@@ -118,6 +118,7 @@ static int32_t s_opl_prev, s_opl_cur;
 static uint32_t s_opl_frac;         /* 16.16: where between them */
 static uint32_t s_quiet;            /* samples in a row with nothing: then it rests */
 static bool s_opl_on;
+static uint8_t s_fm_gain[2] = { 255, 255 }; /* CT1745 Master * FM L/R gain (0-255) */
 
 void sound_mix(int16_t *dst, int n, uint32_t first)
 {
@@ -166,7 +167,8 @@ void sound_mix(int16_t *dst, int n, uint32_t first)
         s_quiet = 0;
         v *= OPL_GAIN;
         for (int c = 0; c < 2; c++) {
-            int32_t m = dst[2 * i + c] + v;
+            int32_t vc = (v * (int32_t)__atomic_load_n(&s_fm_gain[c], __ATOMIC_RELAXED) + 128) >> 8;
+            int32_t m = dst[2 * i + c] + vc;
             dst[2 * i + c] = (int16_t)(m < -32768 ? -32768 : m > 32767 ? 32767 : m);
         }
     }
@@ -215,6 +217,39 @@ static struct {
     uint8_t mix[256];
 } d;
 
+/* MPU-401 UART MIDI (330h-331h, SB16; independent of DSP reset) */
+static struct {
+    bool uart;
+    uint8_t out[16];
+    int head, count;
+} mpu;
+
+static void mpu_push(uint8_t v)
+{
+    if (mpu.count < (int)sizeof(mpu.out)) {
+        mpu.out[(mpu.head + mpu.count++) % (int)sizeof(mpu.out)] = v;
+    }
+}
+
+static void mpu_reset(void)
+{
+    mpu.uart = false;
+    mpu.head = mpu.count = 0;
+}
+
+static void mixer_update_fm(void)
+{
+    if (!pc.cfg.sb16) {
+        __atomic_store_n(&s_fm_gain[0], 255, __ATOMIC_RELAXED);
+        __atomic_store_n(&s_fm_gain[1], 255, __ATOMIC_RELAXED);
+        return;
+    }
+    uint32_t gl = (uint32_t)(d.mix[0x30] >> 3) * (uint32_t)(d.mix[0x34] >> 3) * 255u / (31u * 31u);
+    uint32_t gr = (uint32_t)(d.mix[0x31] >> 3) * (uint32_t)(d.mix[0x35] >> 3) * 255u / (31u * 31u);
+    __atomic_store_n(&s_fm_gain[0], (uint8_t)gl, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_fm_gain[1], (uint8_t)gr, __ATOMIC_RELAXED);
+}
+
 static int dsp_dma(void)
 {
     return d.is16 ? d.dma16 : d.dma8;
@@ -241,6 +276,7 @@ static void mixer_reset(void)
     d.irq_line = SB_IRQ;
     d.dma8 = SB_DMA;
     d.dma16 = SB_DMA16;
+    mixer_update_fm();
 }
 
 static uint8_t mixer_read(uint8_t r)
@@ -268,10 +304,12 @@ static void mixer_write(uint8_t r, uint8_t v)
     case 0x22:
         d.mix[0x30] = (uint8_t)((v & 0xF0) | 0x08);
         d.mix[0x31] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        mixer_update_fm();
         return;
     case 0x26:
         d.mix[0x34] = (uint8_t)((v & 0xF0) | 0x08);
         d.mix[0x35] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        mixer_update_fm();
         return;
     case 0x28:
         d.mix[0x36] = (uint8_t)((v & 0xF0) | 0x08);
@@ -296,6 +334,9 @@ static void mixer_write(uint8_t r, uint8_t v)
         return;                     /* read-only IRQ status */
     default:
         d.mix[r] = v;
+        if (r == 0x30 || r == 0x31 || r == 0x34 || r == 0x35) {
+            mixer_update_fm();
+        }
         return;
     }
 }
@@ -898,6 +939,18 @@ bool sound_in(uint16_t port, uint8_t *v)
         *v = 0xFF;
         return true;
     }
+    if (pc.cfg.sb16 && (port == 0x330 || port == 0x331)) {
+        if (port == 0x331) {        /* MPU-401 status: bit 7 DSR (0=data ready), bit 6 DRR (0=write ready) */
+            *v = (uint8_t)(mpu.count ? 0x3F : 0xBF);
+        } else if (mpu.count) {
+            *v = mpu.out[mpu.head];
+            mpu.head = (mpu.head + 1) % (int)sizeof(mpu.out);
+            mpu.count--;
+        } else {
+            *v = 0xFF;
+        }
+        return true;
+    }
     if (port < SB_BASE || port > SB_BASE + 0x0F) {
         return false;
     }
@@ -949,6 +1002,29 @@ bool sound_out(uint16_t port, uint8_t v)
     }
     if (port == 0x389 || port == SB_BASE + 9) {
         opl_write(v);
+        return true;
+    }
+    if (pc.cfg.sb16 && (port == 0x330 || port == 0x331)) {
+        if (port == 0x330) {        /* MPU-401 data */
+            if (mpu.uart) {
+                midi_out(v);
+            }
+        } else {                    /* MPU-401 command */
+            if (v == 0xFF) {
+                mpu_reset();
+                mpu_push(0xFE);
+            } else if (v == 0x3F) {
+                mpu.uart = true;
+                mpu_push(0xFE);
+            } else if (!mpu.uart) {
+                mpu_push(0xFE);
+                if (v == 0xAC) {
+                    mpu_push(0x15);
+                } else if (v == 0xAD) {
+                    mpu_push(0x01);
+                }
+            }
+        }
         return true;
     }
     if (port < SB_BASE || port > SB_BASE + 0x0F) {
@@ -1029,5 +1105,6 @@ void sound_reset(void)
     d.uart = d.high = false;        /* (a power-on's reset: everything to its defaults) */
     d.midi_bytes = 0;
     mixer_reset();
+    mpu_reset();
     dsp_reset();
 }

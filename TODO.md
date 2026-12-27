@@ -395,7 +395,8 @@ Proposed work in priority order. See [Building](README.md#building) and the [arc
    16-bit DMA on ch 5, `0xC0`–`0xCF` 8-bit DMA on ch 1, mono/stereo,
    signed/unsigned, `0xD5`/`0xD6`/`0xD9` 16-bit pause/continue/exit,
    `0xE3` copyright string, `0xF3` 16-bit IRQ), CT1745 mixer (`224h`/`225h`,
-   master/voice L/R volume, SB Pro aliases, IRQ `0x80`, DMA `0x81`, IRQ
-   status `0x82`), separate 8-bit/16-bit IRQ ack (`22Eh`/`22Fh`), and
-   stereo `sound_sample()`. Checked: `sb16_test` (114/114 checks),
-   `sound.S` (SB 2.01 regression, all OK), `atapi_audio_test` (34/34).
+   master/voice/FM L/R volume, SB Pro aliases, IRQ `0x80`, DMA `0x81`, IRQ
+   status `0x82`), MPU-401 UART MIDI (`330h`/`331h`), separate 8-bit/16-bit
+   IRQ ack (`22Eh`/`22Fh`), and stereo `sound_sample()`. Checked:
+   `sb16_test` (122/122 checks), `sound.S` (SB 2.01 regression, all OK),
+   `atapi_audio_test` (34/34), and Pi 5 `pc-win98` / `pc-pentium` smoke tests.

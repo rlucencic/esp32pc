@@ -1741,9 +1741,10 @@ Network on; `C:\SP5D` kept for reapplying SP5 after adding components;
 - The folder drives are read only; the coprocessor's transcendental
   functions have the doubles' 53 bits; Sound Blaster 16 (`pc_config_t.sb16`,
   DSP 4.05, 16-bit/8-bit stereo signed/unsigned DMA on ch 5/1, CT1745 mixer
-  at 224h/225h, separate 8-bit/16-bit IRQ ack at 22Eh/22Fh, `sb16_test`:
-  114/114 checks) is enabled on 386+ in `sdlpc` (XT/AT and ESP32 boards
-  stay SB 2.01); no MPU-401; the 765's track-level copy protection.
+  at 224h/225h with voice & FM L/R scaling, MPU-401 UART MIDI at 330h/331h,
+  separate 8-bit/16-bit IRQ ack at 22Eh/22Fh, `sb16_test`: 122/122 checks)
+  is enabled on 386+ in `sdlpc` (XT/AT and ESP32 boards stay SB 2.01);
+  no OPL3; the 765's track-level copy protection.
 - **Clock** (the clock audit, 2026-10-21: `../esp32emu/CLAUDE.md`, To do):
   before NTP (the MaTouch at 1970) the MC146818 reads 1970 and reports a
   good battery (register D); writes are ignored; `rtc_time()` takes the
