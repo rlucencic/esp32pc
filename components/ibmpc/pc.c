@@ -80,6 +80,84 @@ uint32_t pc_ext_kb(void)
 
 /* ---- I/O ---- */
 
+#ifndef ESP_PLATFORM
+/* MPU-401 UART mode on ports 330h (data) / 331h (status/command) */
+#define MPU_QUEUE 256
+static struct {
+    bool uart;
+    uint8_t rx[MPU_QUEUE];
+    volatile uint32_t rx_head, rx_tail;
+} mpu;
+
+static void mpu_push(uint8_t b)
+{
+    uint32_t head = mpu.rx_head, tail = __atomic_load_n(&mpu.rx_tail, __ATOMIC_ACQUIRE);
+    if (head - tail < MPU_QUEUE) {
+        mpu.rx[head % MPU_QUEUE] = b;
+        __atomic_store_n(&mpu.rx_head, head + 1, __ATOMIC_RELEASE);
+    }
+}
+
+bool pc_midi_receive(uint8_t byte)
+{
+    if (!mpu.uart) {
+        return false;
+    }
+    uint32_t head = mpu.rx_head, tail = __atomic_load_n(&mpu.rx_tail, __ATOMIC_ACQUIRE);
+    if (head - tail >= MPU_QUEUE) {
+        return false;
+    }
+    mpu.rx[head % MPU_QUEUE] = byte;
+    __atomic_store_n(&mpu.rx_head, head + 1, __ATOMIC_RELEASE);
+    return true;
+}
+
+static bool mpu_in(uint16_t port, uint8_t *v)
+{
+    if (port == 0x330) {
+        uint32_t tail = mpu.rx_tail, head = __atomic_load_n(&mpu.rx_head, __ATOMIC_ACQUIRE);
+        if (tail != head) {
+            *v = mpu.rx[tail % MPU_QUEUE];
+            __atomic_store_n(&mpu.rx_tail, tail + 1, __ATOMIC_RELEASE);
+        } else {
+            *v = 0xFE;
+        }
+        return true;
+    }
+    if (port == 0x331) {
+        uint32_t tail = mpu.rx_tail, head = __atomic_load_n(&mpu.rx_head, __ATOMIC_ACQUIRE);
+        /* Bit 7: 0 = RX data ready, Bit 6: 0 = TX ready */
+        *v = (tail != head) ? 0x3F : 0xBF;
+        return true;
+    }
+    return false;
+}
+
+static bool mpu_out(uint16_t port, uint8_t v)
+{
+    if (port == 0x330) {
+        if (mpu.uart && pc.cfg.midi) {
+            pc.cfg.midi(v);
+        }
+        return true;
+    }
+    if (port == 0x331) {
+        if (v == 0xFF) {                /* reset */
+            mpu.uart = false;
+            mpu.rx_tail = mpu.rx_head;
+            mpu_push(0xFE);             /* ACK */
+        } else if (v == 0x3F) {         /* enter UART mode */
+            mpu.uart = true;
+            mpu_push(0xFE);             /* ACK */
+        }
+        return true;
+    }
+    return false;
+}
+#else
+bool pc_midi_receive(uint8_t byte) { (void)byte; return false; }
+#endif
+
 static uint8_t io_in(void *ctx, uint16_t port)
 {
     (void)ctx;
@@ -115,6 +193,9 @@ static uint8_t io_in(void *ctx, uint16_t port)
         }
     }
 #ifndef ESP_PLATFORM
+    if (mpu_in(port, &v)) {
+        return v;
+    }
     if (pc.cfg.board == PC_AT && (atapi_in(port, &v) || ne2000_in(port, &v))) {
         return v;
     }
@@ -195,6 +276,9 @@ static void io_out(void *ctx, uint16_t port, uint8_t v)
         return;
     }
 #ifndef ESP_PLATFORM
+    if (mpu_out(port, v)) {
+        return;
+    }
     if (pc.cfg.board == PC_AT && (atapi_out(port, v) || ne2000_out(port, v))) {
         return;
     }

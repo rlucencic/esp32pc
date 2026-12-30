@@ -85,8 +85,8 @@ typedef struct {
      * can't take it now (the port is busy till it does). NULL: no LPT1.
      */
     bool (*printer)(uint8_t byte);
-    /* The Sound Blaster's MIDI out: a byte sent (DSP command 38h, or UART
-     * mode), from the emulation task. NULL: nowhere
+    /* The Sound Blaster's / MPU-401's MIDI out: a byte sent (DSP command 38h,
+     * UART mode, or MPU-401 at 330h), from the emulation task. NULL: nowhere
      */
     void (*midi)(uint8_t byte);
     /* A coprocessor in its socket: the 8087, the AT's 287 (its errors: the
@@ -276,3 +276,6 @@ bool pc_os2_memory(uint32_t *free_kb, uint32_t *largest_kb);
  * (PROTECTONLY=YES) or while it can't be read. Any task
  */
 bool pc_os2_dos_box(uint32_t *free_kb, uint32_t *largest_kb, uint32_t *size_kb, bool *waiting);
+
+/* MPU-401 MIDI in (330h/331h UART mode, desktop builds) */
+bool pc_midi_receive(uint8_t byte);
