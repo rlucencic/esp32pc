@@ -338,9 +338,11 @@ static uint8_t mixer_read(uint8_t r)
 {
     switch (r) {
     case 0x04: return (uint8_t)((d.mix[0x32] & 0xF0) | (d.mix[0x33] >> 4));
+    case 0x0E: return d.mix[0x0E];
     case 0x22: return (uint8_t)((d.mix[0x30] & 0xF0) | (d.mix[0x31] >> 4));
     case 0x26: return (uint8_t)((d.mix[0x34] & 0xF0) | (d.mix[0x35] >> 4));
     case 0x28: return (uint8_t)((d.mix[0x36] & 0xF0) | (d.mix[0x37] >> 4));
+    case 0x2E: return (uint8_t)((d.mix[0x38] & 0xF0) | (d.mix[0x39] >> 4));
     case 0x82: return (uint8_t)(0x20 | (d.irq8 ? 1 : 0) | (d.irq16 ? 2 : 0));
     default:   return d.mix[r];
     }
@@ -356,6 +358,9 @@ static void mixer_write(uint8_t r, uint8_t v)
         d.mix[0x32] = (uint8_t)((v & 0xF0) | 0x08);
         d.mix[0x33] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
         return;
+    case 0x0E:                      /* SB Pro output stereo / filter control */
+        d.mix[0x0E] = v;
+        return;
     case 0x22:
         d.mix[0x30] = (uint8_t)((v & 0xF0) | 0x08);
         d.mix[0x31] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
@@ -369,6 +374,10 @@ static void mixer_write(uint8_t r, uint8_t v)
     case 0x28:
         d.mix[0x36] = (uint8_t)((v & 0xF0) | 0x08);
         d.mix[0x37] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
+        return;
+    case 0x2E:                      /* SB Pro line-in volume */
+        d.mix[0x38] = (uint8_t)((v & 0xF0) | 0x08);
+        d.mix[0x39] = (uint8_t)(((v & 0x0F) << 4) | 0x08);
         return;
     case 0x80: {
         uint8_t old_irq = d.irq_line;

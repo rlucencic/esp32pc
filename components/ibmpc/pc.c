@@ -158,10 +158,104 @@ static bool mpu_out(uint16_t port, uint8_t v)
 bool pc_midi_receive(uint8_t byte) { (void)byte; return false; }
 #endif
 
+/* ---- PCI Configuration Mechanism #1 (0xCF8-0xCFF, 440FX + PIIX3) ---- */
+static uint32_t s_pci_addr;
+static uint8_t s_pci_cfg[3][256];       /* 0: 440FX host, 1: PIIX3 ISA, 2: PIIX3 IDE */
+static bool s_pci_inited;
+
+static void pci_init_once(void)
+{
+    if (s_pci_inited) {
+        return;
+    }
+    s_pci_inited = true;
+    memset(s_pci_cfg, 0, sizeof(s_pci_cfg));
+    /* Bus 0 Dev 0 Func 0: Intel 82441FX (440FX) Host Bridge */
+    s_pci_cfg[0][0x00] = 0x86; s_pci_cfg[0][0x01] = 0x80;   /* Intel */
+    s_pci_cfg[0][0x02] = 0x37; s_pci_cfg[0][0x03] = 0x12;   /* 440FX */
+    s_pci_cfg[0][0x04] = 0x06; s_pci_cfg[0][0x06] = 0x80;   /* cmd/status */
+    s_pci_cfg[0][0x0A] = 0x00; s_pci_cfg[0][0x0B] = 0x06;   /* Host bridge */
+    /* Bus 0 Dev 1 Func 0: Intel 82371SB (PIIX3) ISA Bridge */
+    s_pci_cfg[1][0x00] = 0x86; s_pci_cfg[1][0x01] = 0x80;
+    s_pci_cfg[1][0x02] = 0x00; s_pci_cfg[1][0x03] = 0x70;   /* PIIX3 ISA */
+    s_pci_cfg[1][0x04] = 0x07; s_pci_cfg[1][0x06] = 0x02;
+    s_pci_cfg[1][0x0A] = 0x01; s_pci_cfg[1][0x0B] = 0x06;   /* ISA bridge */
+    s_pci_cfg[1][0x0E] = 0x80;                              /* multi-function */
+    s_pci_cfg[1][0x60] = 0x80; s_pci_cfg[1][0x61] = 0x80;   /* PIRQA-D disabled */
+    s_pci_cfg[1][0x62] = 0x80; s_pci_cfg[1][0x63] = 0x80;
+    /* Bus 0 Dev 1 Func 1: Intel 82371SB (PIIX3) IDE Interface */
+    s_pci_cfg[2][0x00] = 0x86; s_pci_cfg[2][0x01] = 0x80;
+    s_pci_cfg[2][0x02] = 0x10; s_pci_cfg[2][0x03] = 0x70;   /* PIIX3 IDE */
+    s_pci_cfg[2][0x04] = 0x01;                              /* I/O space */
+    s_pci_cfg[2][0x09] = 0x80; s_pci_cfg[2][0x0A] = 0x01; s_pci_cfg[2][0x0B] = 0x01; /* IDE */
+}
+
+static int pci_slot(void)
+{
+    if (!(s_pci_addr & 0x80000000u)) {
+        return -1;
+    }
+    uint8_t bus = (uint8_t)((s_pci_addr >> 16) & 0xFF);
+    uint8_t dev = (uint8_t)((s_pci_addr >> 11) & 0x1F);
+    uint8_t fn  = (uint8_t)((s_pci_addr >> 8) & 0x07);
+    if (bus != 0) return -1;
+    if (dev == 0 && fn == 0) return 0;
+    if (dev == 1 && fn == 0) return 1;
+    if (dev == 1 && fn == 1) return 2;
+    return -1;
+}
+
+static bool pci_in(uint16_t port, uint8_t *v)
+{
+    if (pc.cfg.cpu < X86_80386 || port < 0xCF8 || port > 0xCFF) {
+        return false;
+    }
+    pci_init_once();
+    if (port < 0xCFC) {
+        *v = (uint8_t)(s_pci_addr >> ((port - 0xCF8) * 8));
+        return true;
+    }
+    int slot = pci_slot();
+    if (slot < 0) {
+        *v = 0xFF;
+        return true;
+    }
+    uint8_t reg = (uint8_t)((s_pci_addr & 0xFC) + (port - 0xCFC));
+    *v = s_pci_cfg[slot][reg];
+    return true;
+}
+
+static bool pci_out(uint16_t port, uint8_t v)
+{
+    if (pc.cfg.cpu < X86_80386 || port < 0xCF8 || port > 0xCFF) {
+        return false;
+    }
+    pci_init_once();
+    if (port < 0xCFC) {
+        int shift = (port - 0xCF8) * 8;
+        s_pci_addr = (s_pci_addr & ~(0xFFu << shift)) | ((uint32_t)v << shift);
+        s_pci_addr &= 0x80FFFFFCu;
+        return true;
+    }
+    int slot = pci_slot();
+    if (slot >= 0) {
+        uint8_t reg = (uint8_t)((s_pci_addr & 0xFC) + (port - 0xCFC));
+        if (reg >= 0x04 && reg != 0x08 && reg != 0x0A && reg != 0x0B && reg != 0x0E) {
+            s_pci_cfg[slot][reg] = v;
+        }
+    }
+    return true;
+}
+
 static uint8_t io_in(void *ctx, uint16_t port)
 {
     (void)ctx;
     uint8_t v;
+#ifndef ESP_PLATFORM
+    if (pci_in(port, &v)) {
+        return v;
+    }
+#endif
     port &= 0x3FF;                  /* the ISA bus decodes 10 address bits */
     if (port < 0x100) {
         /* The motherboards decode 32-port blocks */
@@ -227,6 +321,11 @@ static uint16_t io_inw(void *ctx, uint16_t port)
 static void io_out(void *ctx, uint16_t port, uint8_t v)
 {
     (void)ctx;
+#ifndef ESP_PLATFORM
+    if (pci_out(port, v)) {
+        return;
+    }
+#endif
     port &= 0x3FF;
     if (port < 0x100) {
         bool at = pc.cfg.board == PC_AT;
