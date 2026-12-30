@@ -221,9 +221,18 @@ static uint8_t fgbg(int p, uint8_t d)
 }
 #endif
 
+#if PC_V7
+#define V7_LFB_BASE     0xE0000000u
+#endif
+
 static uint8_t mem_read(void *ctx, uint32_t addr)
 {
     (void)ctx;
+#if PC_V7
+    if (v.v7 && addr >= V7_LFB_BASE && addr < V7_LFB_BASE + v.vram_size) {
+        return v.vram[addr - V7_LFB_BASE];
+    }
+#endif
     uint32_t a = addr - v.win_base;
     if (a >= v.win_size) {
         return 0xFF;
@@ -273,6 +282,12 @@ static uint8_t mem_read(void *ctx, uint32_t addr)
 static void mem_write(void *ctx, uint32_t addr, uint8_t val)
 {
     (void)ctx;
+#if PC_V7
+    if (v.v7 && addr >= V7_LFB_BASE && addr < V7_LFB_BASE + v.vram_size) {
+        v.vram[addr - V7_LFB_BASE] = val;
+        return;
+    }
+#endif
     uint32_t a = addr - v.win_base;
     if (a >= v.win_size) {
         return;

@@ -158,9 +158,9 @@ static bool mpu_out(uint16_t port, uint8_t v)
 bool pc_midi_receive(uint8_t byte) { (void)byte; return false; }
 #endif
 
-/* ---- PCI Configuration Mechanism #1 (0xCF8-0xCFF, 440FX + PIIX3) ---- */
+/* ---- PCI Configuration Mechanism #1 (0xCF8-0xCFF, 440FX + PIIX3 + SVGA LFB) ---- */
 static uint32_t s_pci_addr;
-static uint8_t s_pci_cfg[3][256];       /* 0: 440FX host, 1: PIIX3 ISA, 2: PIIX3 IDE */
+static uint8_t s_pci_cfg[4][256];       /* 0: 440FX host, 1: PIIX3 ISA, 2: PIIX3 IDE, 3: SVGA */
 static bool s_pci_inited;
 
 static void pci_init_once(void)
@@ -188,6 +188,12 @@ static void pci_init_once(void)
     s_pci_cfg[2][0x02] = 0x10; s_pci_cfg[2][0x03] = 0x70;   /* PIIX3 IDE */
     s_pci_cfg[2][0x04] = 0x01;                              /* I/O space */
     s_pci_cfg[2][0x09] = 0x80; s_pci_cfg[2][0x0A] = 0x01; s_pci_cfg[2][0x0B] = 0x01; /* IDE */
+    /* Bus 0 Dev 2 Func 0: SVGA PCI Display Controller (BAR0 = 0xE0000000 prefetchable LFB) */
+    s_pci_cfg[3][0x00] = 0x34; s_pci_cfg[3][0x01] = 0x12;   /* VBE/SVGA */
+    s_pci_cfg[3][0x02] = 0x11; s_pci_cfg[3][0x03] = 0x11;
+    s_pci_cfg[3][0x04] = 0x03;                              /* I/O + Memory space */
+    s_pci_cfg[3][0x0A] = 0x00; s_pci_cfg[3][0x0B] = 0x03;   /* VGA-compatible display */
+    s_pci_cfg[3][0x10] = 0x08; s_pci_cfg[3][0x13] = 0xE0;   /* BAR0: 0xE0000008 (LFB) */
 }
 
 static int pci_slot(void)
@@ -202,6 +208,7 @@ static int pci_slot(void)
     if (dev == 0 && fn == 0) return 0;
     if (dev == 1 && fn == 0) return 1;
     if (dev == 1 && fn == 1) return 2;
+    if (dev == 2 && fn == 0 && pc.cfg.svga) return 3;
     return -1;
 }
 

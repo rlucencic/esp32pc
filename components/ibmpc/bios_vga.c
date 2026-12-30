@@ -1882,6 +1882,15 @@ static void put16(uint8_t *b, int at, uint16_t w)
     b[at + 1] = (uint8_t)(w >> 8);
 }
 
+static void put32(uint8_t *b, int at, uint32_t d)
+{
+    put16(b, at, (uint16_t)d);
+    put16(b, at + 2, (uint16_t)(d >> 16));
+}
+
+#define VESA_LFB_BASE   0xE0000000u
+static bool s_vesa_lfb;
+
 static void put_block(x86_t *c, const uint8_t *b, int n)
 {
     uint32_t d = c->seg[X86_ES].base + X86_REG16(c, X86_DI);
@@ -1936,7 +1945,8 @@ static bool vesa_mode_info(x86_t *c, uint16_t vesa)
     uint32_t room = text ? 0x8000u : c256 ? V7_VRAM_BYTES : 0x40000u;
     uint8_t b[256];
     memset(b, 0, sizeof(b));
-    put16(b, 0, text ? 0x000F : 0x001F);        /* supported, its information, BIOS output, colour; graphics */
+    bool lfb = c256 && X86_BUS32(pc.cfg.cpu);
+    put16(b, 0, text ? 0x000F : lfb ? 0x009F : 0x001F); /* bit 7: LFB supported */
     b[2] = 0x07;                                /* window A: there, read, written; no B */
     put16(b, 4, 64);                            /* its steps and size, KB */
     put16(b, 6, 64);
@@ -1954,6 +1964,11 @@ static bool vesa_mode_info(x86_t *c, uint16_t vesa)
     b[27] = text ? 0 : c256 ? 4 : 3;            /* text, packed pixels, planar */
     b[29] = (uint8_t)(image ? room / image - 1 : 0);    /* more pages */
     b[30] = 1;
+    if (lfb) {
+        put32(b, 40, VESA_LFB_BASE);            /* PhysBasePtr */
+        put32(b, 44, image < room ? image : 0); /* OffScreenMemOffset */
+        put16(b, 48, image < room ? (uint16_t)((room - image) >> 10) : 0);
+    }
     put_block(c, b, 256);
     return true;
 }
@@ -2002,16 +2017,19 @@ static void vesa(x86_t *c)
     uint16_t ok = 0x004F, failed = 0x014F;
     switch (R_AL(c)) {
     case 0x00: {                    /* the card */
-        uint8_t b[256];
+        uint32_t dst = c->seg[X86_ES].base + X86_REG16(c, X86_DI);
+        bool vbe2 = X86_BUS32(pc.cfg.cpu) && x86_read8(c, dst) == 'V' && x86_read8(c, dst + 1) == 'B' &&
+                    x86_read8(c, dst + 2) == 'E' && x86_read8(c, dst + 3) == '2';
+        uint8_t b[512];
         memset(b, 0, sizeof(b));
         memcpy(b, "VESA", 4);
-        put16(b, 4, 0x0102);
+        put16(b, 4, X86_BUS32(pc.cfg.cpu) ? 0x0200 : 0x0102);
         put16(b, 6, ROM_VESA_OEM);
         put16(b, 8, 0xC000);
         put16(b, 14, ROM_VESA_MODES);
         put16(b, 16, 0xC000);
         put16(b, 18, (uint16_t)(V7_VRAM_BYTES >> 16));
-        put_block(c, b, 256);
+        put_block(c, b, vbe2 ? 512 : 256);
         X86_REG16(c, X86_AX) = ok;
         break;
     }
@@ -2020,11 +2038,14 @@ static void vesa(x86_t *c)
         break;
     case 0x02: {
         uint16_t bx = X86_REG16(c, X86_BX), want = bx & 0x3FFF;
+        bool want_lfb = (bx & 0x4000) != 0;
         int m = want < 0x100 ? want : vesa_mode_of(want);
-        if (m < 0 || (bx & 0x4000) || (want >= 0x100 && !v7_params(m))) {
+        bool can_lfb = m >= 0x66 && X86_BUS32(pc.cfg.cpu);
+        if (m < 0 || (want_lfb && !can_lfb) || (want >= 0x100 && !v7_params(m))) {
             X86_REG16(c, X86_AX) = failed;
             break;
         }
+        s_vesa_lfb = want_lfb;
         bios_vga_mode(m | ((bx & 0x8000) ? 0x80 : 0));
         X86_REG16(c, X86_AX) = ok;
         break;
@@ -2035,6 +2056,9 @@ static void vesa(x86_t *c)
             if (s_vesa[i].mode == m) {
                 m = s_vesa[i].vesa;
             }
+        }
+        if (s_vesa_lfb && m >= 0x100) {
+            m |= 0x4000;
         }
         X86_REG16(c, X86_BX) = m;
         X86_REG16(c, X86_AX) = ok;
