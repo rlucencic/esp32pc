@@ -58,6 +58,11 @@ struct folder {
     uint32_t run_count;
     FILE *file;                     /* the file last read */
     int32_t file_entry;
+#ifndef ESP_PLATFORM
+    uint32_t *ovl_lba;              /* written sector overlay (writable folder drives) */
+    uint8_t *ovl_data;
+    uint32_t ovl_count, ovl_cap;
+#endif
 };
 
 static void put16(uint8_t *p, uint32_t v)
@@ -471,10 +476,104 @@ static uint32_t file_sectors(struct folder *fd, int32_t i, uint32_t s, uint32_t 
     return n;
 }
 
+#ifndef ESP_PLATFORM
+static int32_t ovl_find(const struct folder *fd, uint32_t lba)
+{
+    for (uint32_t i = 0; i < fd->ovl_count; i++) {
+        if (fd->ovl_lba[i] == lba) {
+            return (int32_t)i;
+        }
+    }
+    return -1;
+}
+
+static bool ovl_put(struct folder *fd, uint32_t lba, const uint8_t *src)
+{
+    int32_t idx = ovl_find(fd, lba);
+    if (idx < 0) {
+        if (fd->ovl_count >= fd->ovl_cap) {
+            uint32_t ncap = fd->ovl_cap ? fd->ovl_cap * 2 : 64;
+            uint32_t *nlba = realloc(fd->ovl_lba, (size_t)ncap * sizeof(uint32_t));
+            uint8_t *ndata = realloc(fd->ovl_data, (size_t)ncap * 512);
+            if (!nlba || !ndata) {
+                free(nlba);
+                free(ndata);
+                return false;
+            }
+            fd->ovl_lba = nlba;
+            fd->ovl_data = ndata;
+            fd->ovl_cap = ncap;
+        }
+        idx = (int32_t)fd->ovl_count++;
+        fd->ovl_lba[idx] = lba;
+    }
+    memcpy(fd->ovl_data + (size_t)idx * 512, src, 512);
+    return true;
+}
+
+bool folder_write(struct folder *fd, uint32_t lba, uint32_t count, const uint8_t *src)
+{
+    while (count) {
+        if (!ovl_put(fd, lba, src)) {
+            return false;
+        }
+        /* Persist in-place writes to existing host files immediately */
+        if (lba >= fd->data_lba) {
+            uint32_t rel = lba - fd->data_lba;
+            uint32_t c = 2 + rel / fd->spc;
+            int32_t i = owner(fd, c);
+            if (i >= 0 && !(fd->e[i].attr & 0x10)) {
+                const entry_t *e = &fd->e[i];
+                uint32_t s = (c - e->first) * fd->spc + rel % fd->spc;
+                uint64_t at = (uint64_t)s * 512;
+                if (at < e->size) {
+                    if (fd->file) {
+                        fclose(fd->file);
+                        fd->file = NULL;
+                        fd->file_entry = -1;
+                    }
+                    char path[320];
+                    if (path_of(fd, i, path, sizeof(path)) >= 0) {
+                        FILE *wf = fopen(path, "r+b");
+                        if (wf) {
+                            size_t n = e->size - at < 512 ? (size_t)(e->size - at) : 512;
+                            if (fseek(wf, (long)at, SEEK_SET) == 0) {
+                                (void)fwrite(src, 1, n, wf);
+                            }
+                            fclose(wf);
+                        }
+                    }
+                }
+            }
+        }
+        lba++;
+        count--;
+        src += 512;
+    }
+    return true;
+}
+#else
+bool folder_write(struct folder *fd, uint32_t lba, uint32_t count, const uint8_t *src)
+{
+    (void)fd; (void)lba; (void)count; (void)src;
+    return false;
+}
+#endif
+
 bool folder_read(struct folder *fd, uint32_t lba, uint32_t count, uint8_t *dst)
 {
     while (count) {
         uint32_t done = 1;
+#ifndef ESP_PLATFORM
+        int32_t oidx = ovl_find(fd, lba);
+        if (oidx >= 0) {
+            memcpy(dst, fd->ovl_data + (size_t)oidx * 512, 512);
+            lba++;
+            count--;
+            dst += 512;
+            continue;
+        }
+#endif
         memset(dst, 0, 512);
         if (lba == 0) {
             disk_make_mbr(dst, fd->fs_sectors, fd->fs_sectors < 65536 ? 0x04 : 0x06);
@@ -523,6 +622,10 @@ void folder_close(struct folder *fd)
         free(fd->e);
         free(fd->pool);
         free(fd->runs);
+#ifndef ESP_PLATFORM
+        free(fd->ovl_lba);
+        free(fd->ovl_data);
+#endif
         free(fd);
     }
 }

@@ -388,4 +388,5 @@ void disk_make_boot(uint8_t *b, uint32_t fs_sectors, uint8_t per_cluster, uint16
 /* A folder as a read-only hard disk (folder.c): its geometry into d */
 struct folder *folder_open(const char *path, disk_t *d);
 bool folder_read(struct folder *fd, uint32_t lba, uint32_t count, uint8_t *dst);
+bool folder_write(struct folder *fd, uint32_t lba, uint32_t count, const uint8_t *src);
 void folder_close(struct folder *fd);

@@ -162,12 +162,16 @@ bool pc_hd_insert(int drive, const char *path)
         if (d->folder == NULL) {
             return false;
         }
+#ifdef ESP_PLATFORM
         d->readonly = true;
+#else
+        d->readonly = false;
+#endif
         d->present = true;
         d->changed = true;
         snprintf(d->path, sizeof(d->path), "%s", path);
-        PC_LOG("%c: %s, %u MB (%u/%u/%u), read only", 'C' + drive, path, (unsigned)(d->total >> 11),
-               d->cylinders, d->heads, d->sectors);
+        PC_LOG("%c: %s, %u MB (%u/%u/%u)%s", 'C' + drive, path, (unsigned)(d->total >> 11),
+               d->cylinders, d->heads, d->sectors, d->readonly ? ", read only" : ", writable");
         return true;
     }
     bool readonly = false;
@@ -277,6 +281,12 @@ bool disk_write(int n, uint32_t lba, uint32_t count, const uint8_t *src)
     disk_t *d = &disks[n];
     if (!d->present || d->readonly || lba + count > d->total) {
         return false;
+    }
+    if (d->folder) {
+        bool ok = folder_write(d->folder, lba, count, src);
+        d->writes += count;
+        d->last_used = pc.frames ? pc.frames : 1;
+        return ok;
     }
     if (d->data) {
         memcpy(d->data + lba * 512, src, count * 512);
